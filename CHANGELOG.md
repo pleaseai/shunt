@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.66.2](https://github.com/pleaseai/shunt/compare/v0.66.1...v0.66.2) (2026-12-02)
+
+
+### Documentation
+
+* **release:** explain how to recover from a failed tag-push release ([#925](https://github.com/pleaseai/shunt/issues/925)) ([12206ad](https://github.com/pleaseai/shunt/commit/12206ad92caeb83081b2de97ca8cea982c466a0c))
+
 ## [0.66.1](https://github.com/pleaseai/shunt/compare/v0.66.0...v0.66.1) (2026-12-02)
 
 
