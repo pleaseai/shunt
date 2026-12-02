@@ -7,6 +7,10 @@
 //! the dashboard's existing `QuotaBucketSnapshot` shape without pretending that
 //! every catalog model owns an independent quota.
 //!
+//! Some account tiers get a summary with no Gemini group. For those, the
+//! Gemini pool is read from the per-model `quotaInfo` of
+//! `fetchAvailableModels` and shown as one window-less `Gemini Models` bucket.
+//!
 //! The endpoint is private/undocumented. Keep this display-only: unlike Claude
 //! and Codex, Antigravity has no reactive quota headers that can be reconciled
 //! into the pool's generic 5h/7d selection state.
@@ -16,6 +20,8 @@ use serde::Deserialize;
 
 use crate::accounts::QuotaBucketSnapshot;
 
+/// The Gemini pool read from per-model catalog quota, which names no window.
+const GEMINI_LABEL: &str = "Gemini Models";
 const GEMINI_5H_LABEL: &str = "Gemini Models · 5h";
 const GEMINI_WEEKLY_LABEL: &str = "Gemini Models · weekly";
 const OTHER_5H_LABEL: &str = "Claude + GPT Models · 5h";
@@ -58,9 +64,47 @@ pub async fn fetch_usage(
     access_token: &str,
     project_id: &str,
 ) -> anyhow::Result<Vec<QuotaBucketSnapshot>> {
-    let url = quota_summary_url(base_url);
+    let text = post_control_plane(
+        client,
+        &quota_summary_url(base_url),
+        access_token,
+        project_id,
+        "quota-summary",
+    )
+    .await?;
+    let summary: QuotaSummaryResponse = serde_json::from_str(&text)
+        .map_err(|error| anyhow::anyhow!("invalid quota-summary response: {error}"))?;
+    let mut buckets = parse_usage(summary)?;
+
+    // Some account tiers get a summary with no Gemini group at all, although
+    // the Gemini models do consume a shared quota (issue #920). The model
+    // catalog still carries that quota per model, so read it from there. The
+    // fallback is best-effort: its failure keeps the summary windows.
+    if !buckets.iter().any(|bucket| is_gemini_label(&bucket.label)) {
+        match fetch_model_gemini_bucket(client, base_url, access_token, project_id).await {
+            Ok(Some(bucket)) => {
+                buckets.push(bucket);
+                sort_buckets(&mut buckets);
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::debug!(%error, "antigravity model-quota fallback failed; keeping summary windows");
+            }
+        }
+    }
+    Ok(buckets)
+}
+
+/// POST one Code Assist control-plane method and return the success body.
+async fn post_control_plane(
+    client: &reqwest::Client,
+    url: &str,
+    access_token: &str,
+    project_id: &str,
+    what: &str,
+) -> anyhow::Result<String> {
     let response = client
-        .post(&url)
+        .post(url)
         .bearer_auth(access_token)
         .header("User-Agent", super::version::user_agent())
         .json(&serde_json::json!({ "project": project_id }))
@@ -71,24 +115,114 @@ pub async fn fetch_usage(
     let text = response
         .text()
         .await
-        .context("Antigravity quota-summary response body read failed")?;
+        .with_context(|| format!("Antigravity {what} response body read failed"))?;
     if !status.is_success() {
         let detail: String = text.chars().take(200).collect();
-        anyhow::bail!("quota-summary request failed ({status}): {detail}");
+        anyhow::bail!("{what} request failed ({status}): {detail}");
     }
-
-    let summary: QuotaSummaryResponse = serde_json::from_str(&text)
-        .map_err(|error| anyhow::anyhow!("invalid quota-summary response: {error}"))?;
-    parse_usage(summary)
+    Ok(text)
 }
 
 fn quota_summary_url(base_url: &str) -> String {
+    control_plane_url(base_url, "retrieveUserQuotaSummary")
+}
+
+fn available_models_url(base_url: &str) -> String {
+    control_plane_url(base_url, "fetchAvailableModels")
+}
+
+fn control_plane_url(base_url: &str, method: &str) -> String {
     let base = super::auth::inference_base_url(base_url);
     format!(
-        "{}/{API_VERSION}:retrieveUserQuotaSummary",
+        "{}/{API_VERSION}:{method}",
         base.trim_end_matches('/'),
         API_VERSION = super::auth::API_VERSION,
     )
+}
+
+#[derive(Debug, Deserialize)]
+struct AvailableModelsResponse {
+    #[serde(default)]
+    models: std::collections::HashMap<String, AvailableModel>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AvailableModel {
+    #[serde(rename = "quotaInfo")]
+    quota_info: Option<ModelQuotaInfo>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ModelQuotaInfo {
+    #[serde(rename = "remainingFraction")]
+    remaining_fraction: Option<f64>,
+    #[serde(rename = "resetTime")]
+    reset_time: Option<String>,
+}
+
+async fn fetch_model_gemini_bucket(
+    client: &reqwest::Client,
+    base_url: &str,
+    access_token: &str,
+    project_id: &str,
+) -> anyhow::Result<Option<QuotaBucketSnapshot>> {
+    let text = post_control_plane(
+        client,
+        &available_models_url(base_url),
+        access_token,
+        project_id,
+        "available-models",
+    )
+    .await?;
+    let catalog: AvailableModelsResponse = serde_json::from_str(&text)
+        .map_err(|error| anyhow::anyhow!("invalid available-models response: {error}"))?;
+    Ok(gemini_bucket_from_models(catalog))
+}
+
+/// Derive one Gemini window from the per-model `quotaInfo` of the catalog.
+///
+/// The Gemini models share one pool, so each of them reports the same
+/// fraction. The lowest fraction is used so that a partial disagreement never
+/// overstates the remaining quota. Only `gemini-*` models with a `resetTime`
+/// count: the `tab_*` completion models report a fraction with no reset and
+/// are not part of the metered pool. The JSON omits a zero fraction (proto3
+/// default), so a model with a `resetTime` and no fraction is exhausted. The
+/// data does not name its window, so the label has no `5h` or `weekly` suffix.
+fn gemini_bucket_from_models(catalog: AvailableModelsResponse) -> Option<QuotaBucketSnapshot> {
+    catalog
+        .models
+        .into_iter()
+        .filter(|(id, _)| id.starts_with("gemini-"))
+        .filter_map(|(_, model)| {
+            let quota = model.quota_info?;
+            let reset_time = quota.reset_time?;
+            Some((quota.remaining_fraction.unwrap_or(0.0), reset_time))
+        })
+        .min_by(|left, right| {
+            left.0
+                .total_cmp(&right.0)
+                .then_with(|| left.1.cmp(&right.1))
+        })
+        .map(|(remaining, reset_time)| QuotaBucketSnapshot {
+            label: GEMINI_LABEL.to_string(),
+            remaining: Some(remaining),
+            reset_time: Some(reset_time),
+        })
+}
+
+fn is_gemini_label(label: &str) -> bool {
+    matches!(label, GEMINI_LABEL | GEMINI_5H_LABEL | GEMINI_WEEKLY_LABEL)
+}
+
+fn sort_buckets(buckets: &mut [QuotaBucketSnapshot]) {
+    buckets.sort_by_key(|bucket| match bucket.label.as_str() {
+        GEMINI_LABEL => 0,
+        GEMINI_5H_LABEL => 1,
+        GEMINI_WEEKLY_LABEL => 2,
+        OTHER_5H_LABEL => 3,
+        OTHER_WEEKLY_LABEL => 4,
+        _ => 5,
+    });
 }
 
 /// Flatten the two provider-native quota groups into at most four dashboard
@@ -125,13 +259,7 @@ fn parse_usage(summary: QuotaSummaryResponse) -> anyhow::Result<Vec<QuotaBucketS
         }
     }
 
-    out.sort_by_key(|bucket| match bucket.label.as_str() {
-        GEMINI_5H_LABEL => 0,
-        GEMINI_WEEKLY_LABEL => 1,
-        OTHER_5H_LABEL => 2,
-        OTHER_WEEKLY_LABEL => 3,
-        _ => 4,
-    });
+    sort_buckets(&mut out);
 
     if out.is_empty() {
         anyhow::bail!("quota-summary response carries no usable grouped quota buckets");
@@ -312,6 +440,160 @@ mod tests {
         assert_eq!(buckets.len(), 1);
         assert_eq!(buckets[0].label, GEMINI_5H_LABEL);
         assert_eq!(buckets[0].remaining, Some(0.7));
+    }
+
+    fn catalog_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "models": {
+                "gemini-3-flash": {
+                    "quotaInfo": {"remainingFraction": 0.69, "resetTime": "2026-11-30T07:25:10Z"}
+                },
+                "gemini-4-hydrogen-sonar": {
+                    "quotaInfo": {"remainingFraction": 0.69, "resetTime": "2026-11-30T07:25:10Z"}
+                },
+                "claude-opus-5-5-high": {
+                    "quotaInfo": {"remainingFraction": 0.2, "resetTime": "2026-11-30T11:08:01Z"}
+                },
+                "tab_flash_lite_preview": {"quotaInfo": {"remainingFraction": 0.1}},
+                "gemini-no-quota": {}
+            }
+        })
+    }
+
+    fn summary_without_gemini() -> serde_json::Value {
+        serde_json::json!({
+            "groups": [{
+                "displayName": "Claude and GPT models",
+                "buckets": [
+                    {"bucketId": "3p-weekly", "window": "weekly", "remainingFraction": 1},
+                    {"bucketId": "3p-5h", "window": "5h", "remainingFraction": 1}
+                ]
+            }]
+        })
+    }
+
+    #[test]
+    fn gemini_bucket_uses_only_metered_gemini_models() {
+        let catalog: AvailableModelsResponse = serde_json::from_value(catalog_fixture()).unwrap();
+        let bucket = gemini_bucket_from_models(catalog).expect("gemini models carry quota");
+        assert_eq!(bucket.label, GEMINI_LABEL);
+        assert_eq!(bucket.remaining, Some(0.69));
+        assert_eq!(bucket.reset_time.as_deref(), Some("2026-11-30T07:25:10Z"));
+    }
+
+    #[test]
+    fn gemini_bucket_takes_lowest_fraction_and_reads_omitted_zero() {
+        let catalog: AvailableModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": {
+                "gemini-3-flash": {
+                    "quotaInfo": {"remainingFraction": 0.5, "resetTime": "2026-11-30T07:25:10Z"}
+                },
+                "gemini-3.1-flash-lite": {
+                    "quotaInfo": {"resetTime": "2026-11-30T08:00:00Z"}
+                }
+            }
+        }))
+        .unwrap();
+        let bucket = gemini_bucket_from_models(catalog).unwrap();
+        assert_eq!(bucket.remaining, Some(0.0));
+        assert_eq!(bucket.reset_time.as_deref(), Some("2026-11-30T08:00:00Z"));
+    }
+
+    #[test]
+    fn gemini_bucket_is_none_without_metered_gemini_model() {
+        let catalog: AvailableModelsResponse = serde_json::from_value(serde_json::json!({
+            "models": {
+                "claude-opus-5-5-high": {
+                    "quotaInfo": {"remainingFraction": 1, "resetTime": "2026-11-30T11:08:01Z"}
+                },
+                "gemini-3-flash": {"quotaInfo": {"remainingFraction": 1}}
+            }
+        }))
+        .unwrap();
+        assert!(gemini_bucket_from_models(catalog).is_none());
+    }
+
+    #[tokio::test]
+    async fn fetch_usage_fills_missing_gemini_group_from_model_catalog() {
+        use wiremock::matchers::{header, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1internal:retrieveUserQuotaSummary"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(summary_without_gemini()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1internal:fetchAvailableModels"))
+            .and(header("user-agent", super::super::version::user_agent()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(catalog_fixture()))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let buckets = fetch_usage(&reqwest::Client::new(), &server.uri(), "token", "project")
+            .await
+            .expect("summary plus fallback succeeds");
+        let labels: Vec<_> = buckets.iter().map(|bucket| bucket.label.as_str()).collect();
+        assert_eq!(labels, [GEMINI_LABEL, OTHER_5H_LABEL, OTHER_WEEKLY_LABEL]);
+        assert_eq!(buckets[0].remaining, Some(0.69));
+    }
+
+    #[tokio::test]
+    async fn fetch_usage_skips_model_catalog_when_summary_has_gemini() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1internal:retrieveUserQuotaSummary"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "groups": [{
+                    "displayName": "Gemini Models",
+                    "buckets": [{"bucketId": "gemini-5h", "window": "5h", "remainingFraction": 0.7}]
+                }]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1internal:fetchAvailableModels"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(catalog_fixture()))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        let buckets = fetch_usage(&reqwest::Client::new(), &server.uri(), "token", "project")
+            .await
+            .unwrap();
+        assert_eq!(buckets.len(), 1);
+        assert_eq!(buckets[0].label, GEMINI_5H_LABEL);
+    }
+
+    #[tokio::test]
+    async fn fetch_usage_keeps_summary_windows_when_fallback_fails() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1internal:retrieveUserQuotaSummary"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(summary_without_gemini()))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/v1internal:fetchAvailableModels"))
+            .respond_with(ResponseTemplate::new(500).set_body_string("INTERNAL"))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let buckets = fetch_usage(&reqwest::Client::new(), &server.uri(), "token", "project")
+            .await
+            .expect("a fallback failure keeps the summary windows");
+        let labels: Vec<_> = buckets.iter().map(|bucket| bucket.label.as_str()).collect();
+        assert_eq!(labels, [OTHER_5H_LABEL, OTHER_WEEKLY_LABEL]);
     }
 
     #[tokio::test]
