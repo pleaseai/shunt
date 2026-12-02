@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.66.1](https://github.com/pleaseai/shunt/compare/v0.66.0...v0.66.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **pool:** expire an aggregate rejection at its unified reset ([#919](https://github.com/pleaseai/shunt/issues/919)) ([aa44ff2](https://github.com/pleaseai/shunt/commit/aa44ff2ea93c1c754d2193ff735783c2c4a01bb0)), closes [#918](https://github.com/pleaseai/shunt/issues/918)
+
 ## [0.66.0](https://github.com/pleaseai/shunt/compare/v0.65.0...v0.66.0) (2026-11-23)
 
 
