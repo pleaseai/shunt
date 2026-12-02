@@ -71,10 +71,10 @@ the pattern.
 
 Every action a workflow uses must also be recorded in
 [`.github/workflows/actions.lock`](.github/workflows/actions.lock), the lockfile GitHub checks
-workflows against. After adding or bumping an action, run `gh actions-lock` (the
-[gh-actions-lock](https://github.com/github/gh-actions-lock) extension), then restore the
-SHA-pinned `uses:` lines it rewrites to tags. Commit the regenerated lockfile with the change,
-and confirm with `gh actions-lock --verify`.
+workflows against. After adding or bumping an action, run `gh actions-lock --no-narrow` (the
+[gh-actions-lock](https://github.com/github/gh-actions-lock) extension, v0.5.1 or later), which
+keeps the SHA-pinned `uses:` lines as written and keys their lockfile entries by that SHA.
+Commit the regenerated lockfile with the change, and confirm with `gh actions-lock --verify`.
 
 ## Security
 
