@@ -31,10 +31,10 @@ jobs:
       matrix:
         include:
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
             asset: shunt-darwin-arm64
           - target: x86_64-apple-darwin
-            os: macos-14
+            os: macos-15
             asset: shunt-darwin-x64
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
