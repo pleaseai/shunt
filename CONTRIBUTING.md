@@ -69,6 +69,13 @@ Third-party actions **must** be pinned to a full 40-character commit SHA (with a
 comment), never a tag or branch. See [`.github/workflows/ci.yml`](.github/workflows/ci.yml) for
 the pattern.
 
+Every action a workflow uses must also be recorded in
+[`.github/workflows/actions.lock`](.github/workflows/actions.lock), the lockfile GitHub checks
+workflows against. After adding or bumping an action, run `gh actions-lock` (the
+[gh-actions-lock](https://github.com/github/gh-actions-lock) extension), then restore the
+SHA-pinned `uses:` lines it rewrites to tags. Commit the regenerated lockfile with the change,
+and confirm with `gh actions-lock --verify`.
+
 ## Security
 
 Do not open public issues for vulnerabilities — see [`SECURITY.md`](SECURITY.md).
