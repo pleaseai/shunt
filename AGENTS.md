@@ -119,7 +119,7 @@ locale counterpart, link the English page rather than inventing an anchor.
 
 - Use conventional commits.
 - Keep PRs focused and link milestone docs when changing implementation behavior.
-- Third-party GitHub Actions must be pinned to full commit SHAs.
+- Third-party GitHub Actions must be pinned to full commit SHAs and recorded in `.github/workflows/actions.lock` (see CONTRIBUTING.md › GitHub Actions; `gh actions-lock --verify` must pass).
 
 ## Boundaries
 
