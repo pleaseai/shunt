@@ -23,7 +23,7 @@ All third-party GitHub Actions must remain pinned to full commit SHAs.
    - `pleaseai/homebrew-tap` receives the matching formula update;
    - `curl -fsSL https://shunt.sh/install.sh | sh` installs the new version.
 
-   If a build fails, re-running it does not help after the fix is on `main`. A tag-push run uses `release.yml` as it was at the tagged commit. Land the workflow fix on `main`, then cut a new patch release with a `Release-As: x.y.z` footer. `ci:` and `docs:` commits do not open a release PR by themselves.
+   If a build fails, do not re-run the tag-push workflow. Every run of it, including a re-run, uses the code and `release.yml` as they were at the tagged commit, so it cannot pick up fixes merged to `main` later. Land the workflow fix on `main`, then cut a new patch release with a `Release-As: x.y.z` footer. `ci:` and `docs:` commits do not open a release PR by themselves.
 4. Smoke-test the formula:
 
    ```bash
