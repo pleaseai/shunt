@@ -29,7 +29,10 @@ use super::{
     store::{self, ACCOUNT_FILE_LOCK, ACCOUNT_LOCK_TIMEOUT},
 };
 use crate::auth::{
-    codex::auth::{log_excerpt, ChatGptAuthError, TerminalRefresh},
+    codex::auth::{
+        extract_oauth_error_code, is_terminal_refresh_code, log_excerpt, ChatGptAuthError,
+        TerminalRefresh,
+    },
     shared::{
         self,
         file_lock::{self, FileLock},
@@ -382,9 +385,9 @@ async fn post_refresh(
     if !status.is_success() {
         let code = serde_json::from_str::<serde_json::Value>(&text)
             .ok()
-            .and_then(|value| value.get("error")?.as_str().map(log_excerpt));
+            .and_then(|value| extract_oauth_error_code(&value).map(log_excerpt));
         return Err(match code.as_deref() {
-            Some(code @ ("invalid_grant" | "invalid_client")) => terminal(
+            Some(code) if is_terminal_refresh_code(code) || code == "invalid_client" => terminal(
                 TerminalRefresh::InvalidGrant,
                 format!("ChatGPT rejected the stored credentials ({code}); {RELOGIN}"),
             ),
