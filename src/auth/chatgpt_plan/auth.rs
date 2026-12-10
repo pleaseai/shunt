@@ -383,16 +383,16 @@ async fn post_refresh(
         .await
         .map_err(|_| ChatGptAuthError::new("invalid ChatGPT plan refresh response"))?;
     if !status.is_success() {
-        let code = serde_json::from_str::<serde_json::Value>(&text)
-            .ok()
-            .and_then(|value| extract_oauth_error_code(&value).map(log_excerpt));
-        return Err(match code.as_deref() {
+        let value = serde_json::from_str::<serde_json::Value>(&text).ok();
+        let code = value.as_ref().and_then(extract_oauth_error_code);
+        return Err(match code {
             Some(code) if is_terminal_refresh_code(code) || code == "invalid_client" => terminal(
                 TerminalRefresh::InvalidGrant,
                 format!("ChatGPT rejected the stored credentials ({code}); {RELOGIN}"),
             ),
             Some(code) => ChatGptAuthError::new(format!(
-                "failed to refresh ChatGPT plan auth ({status}): oauth error `{code}`"
+                "failed to refresh ChatGPT plan auth ({status}): oauth error `{}`",
+                log_excerpt(code)
             )),
             None => {
                 ChatGptAuthError::new(format!("failed to refresh ChatGPT plan auth ({status})"))
