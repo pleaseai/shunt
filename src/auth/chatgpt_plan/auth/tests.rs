@@ -247,6 +247,26 @@ async fn terminal_grant_errors_are_terminal_and_leave_the_file_alone() {
         assert_no_secrets(&error);
         assert_eq!(stored(), before);
     }
+
+    let env = Env::new("nested-invalidated").await;
+    let before = account(100, None);
+    store::write_account(NAME, &before).unwrap();
+    mount(
+        &env,
+        ResponseTemplate::new(401).set_body_json(json!({
+            "error": {
+                "message": "Your session has ended. Please log in again.",
+                "type": "invalid_request_error",
+                "code": "refresh_token_invalidated",
+            }
+        })),
+    )
+    .await;
+    let error = env.store().get_valid(NAME).await.unwrap_err();
+    assert_eq!(error.terminal, Some(TerminalRefresh::InvalidGrant));
+    assert!(error.detail.contains("refresh_token_invalidated"));
+    assert_no_secrets(&error);
+    assert_eq!(stored(), before);
 }
 
 #[tokio::test]

@@ -168,8 +168,10 @@ Two cases are not rotated:
 An access token is renewed once it is within five minutes of expiry, and never before the server's
 `earliest_refresh_at`. The refresh sends the issued client id and the API resource and persists the
 replacement refresh token under the file lock. Concurrent and cancelled callers trigger one POST
-and never lose a rotated token. A refresh that fails with `invalid_grant` or `invalid_client`, or an
-account file that is signed out or corrupt, is terminal: the account is marked as needing sign-in
+and never lose a rotated token. A refresh that fails with `invalid_grant`, `invalid_client`, or
+OpenAI's nested `refresh_token_expired` / `refresh_token_reused` / `refresh_token_invalidated`
+codes, or an account file that is signed out or corrupt, is terminal: the account is marked as
+needing sign-in
 and cooled down so healthy accounts serve first. A transient failure (network, 5xx, 429) cools the
 account without marking it.
 
