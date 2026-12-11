@@ -2507,6 +2507,7 @@ fn model_supports_tool_search(model: &str) -> bool {
             | "gpt-6.1-terra"
             | "gpt-6.2-sol"
             | "gpt-6.2-astra"
+            | "gpt-6.3-astra"
     )
 }
 
@@ -13001,6 +13002,10 @@ target = "judge-alias"
         assert!(config.native_tool_search("openai", "gpt-6.2-sol"));
         assert!(config.native_tool_search("codex", "gpt-6.2-astra"));
         assert!(config.native_tool_search("openai", "gpt-6.2-astra"));
+        // Codex catalog slug `gpt-6.3-astra` (openai/codex main, same flag,
+        // minimal_client_version 0.177.0).
+        assert!(config.native_tool_search("codex", "gpt-6.3-astra"));
+        assert!(config.native_tool_search("openai", "gpt-6.3-astra"));
         for model in [
             "openai/gpt-6-astra",
             "gpt-6-astra-preview",
@@ -13016,6 +13021,8 @@ target = "judge-alias"
             "gpt-6.2-sol[1m]",
             "gpt-6.2-astra-preview",
             "gpt-6.2-astra[1m]",
+            "gpt-6.3-astra-preview",
+            "gpt-6.3-astra[1m]",
         ] {
             assert!(!config.native_tool_search("codex", model), "{model}");
         }
