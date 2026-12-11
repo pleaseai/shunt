@@ -92,7 +92,7 @@ and is configured to route the model ids above to the Codex provider:
 > Codex client of at least 0.155.0, while `gpt-6-astra`, `gpt-6.1-sol` and
 > `gpt-6.1-terra` require at least 0.153.0 (though `gpt-6.1-sol` was rejected
 > with a 0.156.0 identity, and with a 0.159.3 identity on 2026-11-10);
-> shunt's pinned client identity is `codex_cli_rs/0.170.0`. `gpt-6.2-sol` and
+> shunt's pinned client identity is `codex_cli_rs/0.177.1`. `gpt-6.2-sol` and
 > `gpt-6.2-astra` require at least 0.166.0. This plugin ships no agent for
 > `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6.2-sol` or
 > `gpt-6.2-astra`, and a route alone does not make one invokable.
