@@ -451,7 +451,7 @@ described above on every reveal:
 - The upstream must be a stock OpenAI or ChatGPT/Codex-flavored Responses backend. xAI/Grok routes
   always keep the shim.
 - The routed model must be **gpt-5.4 or later** (`gpt-5.4`, `gpt-5.5`, or the `gpt-5.6` family).
-  The exact slugs `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra`, and `gpt-6.3-astra` are also eligible. Earlier slugs (`gpt-5.2` and below) keep the shim
+  The exact slugs `gpt-6-astra`, `gpt-6-sol`, `gpt-6-luna`, `gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.2-astra`, and `gpt-6.3-astra` are also eligible (the backend serves `gpt-6.3-astra` only to a Codex client identity of 0.177.0 or later). Earlier slugs (`gpt-5.2` and below) keep the shim
   regardless of `tool_search`.
 - `ENABLE_TOOL_SEARCH=true` is still required on the Claude Code side — this flag only changes
   *how* shunt translates that feature upstream, not whether Claude Code defers tools at all.
