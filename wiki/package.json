@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@astrojs/starlight": "^0.41.3",
-    "astro": "^7.4.2",
+    "astro": "^7.4.14",
     "astro-mermaid": "^2.1.0",
     "mermaid": "^12.2.0"
   },
