@@ -180,14 +180,14 @@ For a Codex request shunt sends the Codex-CLI identity so client-version gating 
 | `authorization` | `Bearer <access_token>` |
 | `chatgpt-account-id` | `<account_id>` |
 | `originator` | `codex_cli_rs` |
-| `user-agent` | `codex_cli_rs/0.170.0` (`CODEX_USER_AGENT`) |
-| `version` | `0.170.0` (`CODEX_CLIENT_VERSION`) |
+| `user-agent` | `codex_cli_rs/0.177.1` (`CODEX_USER_AGENT`) |
+| `version` | `0.177.1` (`CODEX_CLIENT_VERSION`) |
 | `x-codex-routing-hint` | `model=<upstream_model>`, or `model=<upstream_model>;tier=<service_tier>` when a tier is set — omitted when the model can't be safely put in a header (see below) |
 | `OpenAI-Beta` | `responses=experimental` |
 | `content-type` | `application/json` |
 | `content-encoding` | `zstd` — only when the request body was compressed (see §4.5) |
 
-shunt pins `user-agent` and `version` to **openai/codex rust-v0.170.0**. If a future slug
+shunt pins `user-agent` and `version` to **openai/codex rust-v0.177.1**. If a future slug
 demands a newer client, bump `CODEX_USER_AGENT` / `CODEX_CLIENT_VERSION` in
 `src/adapters/responses/request.rs`.
 
@@ -838,7 +838,7 @@ auto-discovered accounts, so imported store logins still get pooling.)
 - No model-based routing **by default** — every inbound request goes to the one configured
   provider, regardless of the `model` field in the body. §17.5 opts specific models out of that.
 - **Verbatim header passthrough.** The outbound path *synthesizes* the Codex identity headers of
-  §4.4 (pinned `originator`/`user-agent=codex_cli_rs/0.170.0`/`version=0.170.0`, `OpenAI-Beta`, session
+  §4.4 (pinned `originator`/`user-agent=codex_cli_rs/0.177.1`/`version=0.177.1`, `OpenAI-Beta`, session
   headers). The inbound endpoint does **not** — the client already *is* a Codex CLI, so its own
   request headers (`version`, `originator`, `OpenAI-Beta`, `x-codex-*`, …) are forwarded unchanged
   and shunt swaps in **only** the pool account's `Authorization` + `chatgpt-account-id` (and strips
