@@ -30,6 +30,30 @@ pub struct ChatGptCred {
 /// accept again.
 const INVALID_GRANT: &str = "invalid_grant";
 
+/// Permanent refresh-rejection codes from `auth.openai.com/oauth/token`
+/// (observed in both RFC 6749 flat `{"error": "<code>"}` responses and
+/// OpenAI's nested `{"error": {"code": "<code>", ...}}` envelope).
+const TERMINAL_REFRESH_CODES: &[&str] = &[
+    INVALID_GRANT,
+    "refresh_token_expired",
+    "refresh_token_reused",
+    "refresh_token_invalidated",
+];
+
+/// Extract the OAuth error code from either RFC 6749 flat `{"error": "<code>"}`
+/// or OpenAI's nested `{"error": {"code": "<code>", ...}}` envelope.
+pub(crate) fn extract_oauth_error_code(value: &Value) -> Option<&str> {
+    let error = value.get("error")?;
+    error
+        .as_str()
+        .or_else(|| error.get("code").and_then(Value::as_str))
+        .filter(|code| !code.is_empty())
+}
+
+pub(crate) fn is_terminal_refresh_code(code: &str) -> bool {
+    TERMINAL_REFRESH_CODES.contains(&code)
+}
+
 /// Why a stored ChatGPT credential can no longer produce an access token
 /// without a fresh login. Mirrors `auth::claude::auth::TerminalRefresh`: the
 /// account pool has to tell a dead grant from a transient endpoint failure to
@@ -453,18 +477,21 @@ async fn refresh_tokens(
         // grant will never be accepted again" from "the endpoint is unhappy
         // right now".
         let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if value.get("error").and_then(Value::as_str) == Some(INVALID_GRANT) {
+        let error_code = extract_oauth_error_code(&value);
+        if let Some(code) = error_code.filter(|code| is_terminal_refresh_code(code)) {
             return Err(ChatGptAuthError::terminal(
                 TerminalRefresh::InvalidGrant,
-                "ChatGPT rejected the stored refresh token (invalid_grant); it expired or was \
-                 revoked and no retry can recover it. Re-add the account from the admin \
-                 dashboard, or run `shunt login codex --name <account-name>` again",
+                format!(
+                    "ChatGPT rejected the stored refresh token ({code}); it expired or was \
+                     revoked and no retry can recover it. Re-add the account from the admin \
+                     dashboard, or run `shunt login codex --name <account-name>` again"
+                ),
             ));
         }
         // The detail is logged server-side. Keep the parsed OAuth error code
         // when the body carries one; otherwise a bounded, control-free excerpt,
         // so an upstream or proxy body cannot split or inject log lines.
-        let detail = match value.get("error").and_then(Value::as_str) {
+        let detail = match error_code {
             Some(code) => format!("oauth error `{}`", log_excerpt(code)),
             None => log_excerpt(&text),
         };
@@ -1280,6 +1307,98 @@ mod tests {
         assert!(error.is_terminal());
         assert!(
             error.detail.contains("invalid_grant"),
+            "detail: {}",
+            error.detail
+        );
+        server.verify().await;
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[tokio::test]
+    async fn refresh_nested_openai_terminal_codes_are_terminal() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        for code in [
+            "refresh_token_invalidated",
+            "refresh_token_expired",
+            "refresh_token_reused",
+            "invalid_grant",
+        ] {
+            let server = MockServer::start().await;
+            let body = serde_json::json!({
+                "error": {
+                    "message": "Your session has ended. Please log in again.",
+                    "type": "invalid_request_error",
+                    "param": null,
+                    "code": code,
+                }
+            });
+            Mock::given(method("POST"))
+                .and(path("/token"))
+                .respond_with(ResponseTemplate::new(401).set_body_json(body))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let path = temp_auth_dir(&format!("nested-{code}")).join("auth.json");
+            write_auth(&path, &token(1, Some("acct_dead")), "dead-refresh");
+            let store = CodexAuthStore::with_token_url(
+                path.clone(),
+                reqwest::Client::new(),
+                format!("{}/token", server.uri()),
+            );
+
+            let error = store.get_valid_chatgpt().await.unwrap_err();
+
+            assert_eq!(
+                error.terminal,
+                Some(TerminalRefresh::InvalidGrant),
+                "code={code}"
+            );
+            assert!(error.is_terminal(), "code={code}");
+            assert!(
+                error.detail.contains(code),
+                "code={code}, detail={}",
+                error.detail
+            );
+            server.verify().await;
+            let _ = std::fs::remove_dir_all(path.parent().unwrap());
+        }
+    }
+
+    #[tokio::test]
+    async fn refresh_nested_non_terminal_code_stays_non_terminal() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/token"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(serde_json::json!({
+                "error": {
+                    "message": "transient upstream error",
+                    "type": "server_error",
+                    "code": "temporarily_unavailable",
+                }
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let path = temp_auth_dir("nested-non-terminal").join("auth.json");
+        write_auth(&path, &token(1, Some("acct_blip")), "live-refresh");
+        let store = CodexAuthStore::with_token_url(
+            path.clone(),
+            reqwest::Client::new(),
+            format!("{}/token", server.uri()),
+        );
+
+        let error = store.get_valid_chatgpt().await.unwrap_err();
+
+        assert_eq!(error.terminal, None);
+        assert!(
+            error
+                .detail
+                .contains("oauth error `temporarily_unavailable`"),
             "detail: {}",
             error.detail
         );
