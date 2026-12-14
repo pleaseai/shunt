@@ -1375,7 +1375,7 @@ mod tests {
 
         let captured = CapturingLayer::default();
         let subscriber = Registry::default().with(captured.clone());
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             let span = tracing::info_span!(
                 "test_winner",
                 shunt.provider = tracing::field::Empty,

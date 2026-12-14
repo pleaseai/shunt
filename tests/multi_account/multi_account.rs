@@ -3243,7 +3243,7 @@ async fn an_org_oauth_disabled_403_rotates_through_the_whole_pool() {
     let (gateway, state, accounts) =
         start_three_account_gateway(&upstream, "SHUNT_TEST_MULTI_ORGOFF").await;
     let logs = CapturedLogs::default();
-    let subscriber_guard = tracing::subscriber::set_default(logs.subscriber());
+    let subscriber_guard = common::log_capture::set_default(logs.subscriber());
 
     let response = post_messages(&gateway, None).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -3343,7 +3343,7 @@ async fn a_request_level_403_is_relayed_with_its_account_logged() {
     let (gateway, state, account_a) =
         start_two_account_gateway(&upstream, "SHUNT_TEST_MULTI_POLICY403").await;
     let logs = CapturedLogs::default();
-    let subscriber_guard = tracing::subscriber::set_default(logs.subscriber());
+    let subscriber_guard = common::log_capture::set_default(logs.subscriber());
 
     let response = post_messages(&gateway, None).await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);

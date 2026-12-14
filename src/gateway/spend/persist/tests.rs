@@ -1,9 +1,10 @@
-use std::sync::{Arc, Mutex};
-
 use serde_json::json;
 
 use super::*;
-use crate::gateway::spend::store::{Period, Scope, SpendStore};
+use crate::{
+    gateway::spend::store::{Period, Scope, SpendStore},
+    testutil::log_capture::capture_logs,
+};
 
 mod audit_cap;
 
@@ -18,47 +19,6 @@ fn temp_file(label: &str) -> std::path::PathBuf {
     ));
     fs::create_dir_all(&directory).expect("create temp directory");
     directory.join("state.json")
-}
-
-fn capture_logs<T>(run: impl FnOnce() -> T) -> (T, String) {
-    use std::io::{self, Write};
-
-    struct BufferWriter {
-        buffer: Arc<Mutex<Vec<u8>>>,
-    }
-    impl Write for BufferWriter {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.buffer.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    // tracing-core 0.1.36 resolves a cold callsite's interest from the
-    // *calling thread's* default while exactly one `Dispatch` is registered
-    // (tokio-rs/tracing#2874, #3611). A parallel test with no subscriber that
-    // hits a `persist` callsite first caches `Interest::never()`, and this
-    // capture then sees nothing. A second always-live `Dispatch` keeps the
-    // registry off that single-dispatch path.
-    static ANCHOR: std::sync::LazyLock<tracing::Dispatch> = std::sync::LazyLock::new(|| {
-        tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default())
-    });
-    std::sync::LazyLock::force(&ANCHOR);
-
-    let output = Arc::new(Mutex::new(Vec::new()));
-    let writer_output = Arc::clone(&output);
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || BufferWriter {
-            buffer: Arc::clone(&writer_output),
-        })
-        .with_ansi(false)
-        .without_time()
-        .finish();
-    let result = tracing::subscriber::with_default(subscriber, run);
-    let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
-    (result, logs)
 }
 
 /// `[server.admin]` + `[server.spend]` with no `[server.gateway]`: spend

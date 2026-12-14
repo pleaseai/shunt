@@ -780,7 +780,7 @@ mod tests {
         let captured = CapturingLayer::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             let span = tracing::info_span!(
                 "test_request",
                 gen_ai.request.model = tracing::field::Empty,
@@ -817,7 +817,7 @@ mod tests {
         let captured = CapturingLayer::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             let span = tracing::info_span!(
                 "test_request_ok",
                 shunt.provider = tracing::field::Empty,
@@ -840,7 +840,7 @@ mod tests {
         let captured = CapturingLayer::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             let span = tracing::info_span!(
                 "test_request_4xx",
                 shunt.provider = tracing::field::Empty,
@@ -1035,7 +1035,7 @@ mod tests {
         let captured = CapturingLayer::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             let span = tracing::info_span!(
                 "test_stream_request",
                 otel.status_code = tracing::field::Empty
@@ -1067,7 +1067,7 @@ mod tests {
         let captured = CapturingLayer::default();
         let subscriber = tracing_subscriber::registry().with(captured.clone());
 
-        let events = tracing::subscriber::with_default(subscriber, || {
+        let events = crate::testutil::log_capture::with_default(subscriber, || {
             sentry::test::with_captured_events(|| {
                 let span = tracing::info_span!(
                     "test_throttled_stream_request",

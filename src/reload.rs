@@ -609,37 +609,8 @@ mod tests {
         ))
     }
 
-    /// Capture tracing output for a closure, so warn-path assertions can inspect
-    /// the emitted logs (mirrors config.rs's log-capture test).
     fn capture_logs(run: impl FnOnce()) -> String {
-        use std::io::{self, Write};
-        use std::sync::Mutex;
-
-        struct BufferWriter {
-            buffer: Arc<Mutex<Vec<u8>>>,
-        }
-        impl Write for BufferWriter {
-            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                self.buffer.lock().unwrap().extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let writer_output = Arc::clone(&output);
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || BufferWriter {
-                buffer: Arc::clone(&writer_output),
-            })
-            .with_ansi(false)
-            .without_time()
-            .finish();
-        tracing::subscriber::with_default(subscriber, run);
-        let bytes = output.lock().unwrap().clone();
-        String::from_utf8(bytes).unwrap()
+        crate::testutil::log_capture::capture_logs(run).1
     }
 
     #[test]

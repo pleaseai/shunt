@@ -13,6 +13,12 @@
 - `passthrough.rs` uses Wiremock and a real Axum server to verify gateway HTTP behavior.
 - `responses_translate.rs` verifies Anthropic Messages → OpenAI Responses request conversion and Responses SSE → Anthropic SSE conversion.
 - Prefer behavior-focused assertions over implementation-only assertions.
+- A test that installs a scoped tracing subscriber goes through
+  `common::log_capture` (`with_default`, `set_default`, `capture_logs`), never
+  raw `tracing::subscriber::with_default`/`set_default`: the helper keeps an
+  anchor dispatch alive so a parallel test cannot cache `Interest::never()` for
+  a callsite and blank the capture (tokio-rs/tracing#2874, #3611). Clippy's
+  `disallowed-methods` (`clippy.toml`) enforces it.
 - A test that touches the process environment takes the shared guard from
   `tests/common/mod.rs` — `common::set_env(..).await` in an async test,
   `common::set_env_blocking(..)` in a sync one — and holds it for the whole

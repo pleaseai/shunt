@@ -11,6 +11,12 @@
 - Full suite from repository root: `cargo test --all-features --workspace`
 - Source-focused checks: `cargo clippy --all-targets --all-features -- -D warnings`
 - Format check: `cargo fmt --all --check`
+- A test that installs a scoped tracing subscriber goes through
+  `testutil::log_capture` (`with_default`, `set_default`, `capture_logs`), never
+  raw `tracing::subscriber::with_default`/`set_default`: the helper keeps an
+  anchor dispatch alive so a parallel test cannot cache `Interest::never()` for
+  a callsite and blank the capture (tokio-rs/tracing#2874, #3611). Clippy's
+  `disallowed-methods` (`clippy.toml`) enforces it.
 
 ## Project Structure
 

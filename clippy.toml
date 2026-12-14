@@ -1,0 +1,6 @@
+disallowed-methods = [
+    { path = "tracing::subscriber::with_default", reason = "use `testutil::log_capture::with_default` (unit tests) or `common::log_capture::with_default` (integration tests): it keeps the anchor dispatch alive (tokio-rs/tracing#2874, #3611)" },
+    { path = "tracing::subscriber::set_default", reason = "use `testutil::log_capture::set_default` (unit tests) or `common::log_capture::set_default` (integration tests): it keeps the anchor dispatch alive (tokio-rs/tracing#2874, #3611)" },
+    { path = "tracing::dispatcher::with_default", reason = "use `testutil::log_capture::with_default` (unit tests) or `common::log_capture::with_default` (integration tests): it keeps the anchor dispatch alive (tokio-rs/tracing#2874, #3611)" },
+    { path = "tracing::dispatcher::set_default", reason = "use `testutil::log_capture::set_default` (unit tests) or `common::log_capture::set_default` (integration tests): it keeps the anchor dispatch alive (tokio-rs/tracing#2874, #3611)" },
+]
