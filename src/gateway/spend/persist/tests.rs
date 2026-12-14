@@ -36,6 +36,17 @@ fn capture_logs<T>(run: impl FnOnce() -> T) -> (T, String) {
         }
     }
 
+    // tracing-core 0.1.36 resolves a cold callsite's interest from the
+    // *calling thread's* default while exactly one `Dispatch` is registered
+    // (tokio-rs/tracing#2874, #3611). A parallel test with no subscriber that
+    // hits a `persist` callsite first caches `Interest::never()`, and this
+    // capture then sees nothing. A second always-live `Dispatch` keeps the
+    // registry off that single-dispatch path.
+    static ANCHOR: std::sync::LazyLock<tracing::Dispatch> = std::sync::LazyLock::new(|| {
+        tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default())
+    });
+    std::sync::LazyLock::force(&ANCHOR);
+
     let output = Arc::new(Mutex::new(Vec::new()));
     let writer_output = Arc::clone(&output);
     let subscriber = tracing_subscriber::fmt()
