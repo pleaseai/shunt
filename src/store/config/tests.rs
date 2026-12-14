@@ -345,7 +345,7 @@ mod postgres_feature {
             .finish();
         let mut config = postgres("postgres://u:hunter2@db.example/shunt");
         config.allow_insecure_remote_tls = true;
-        tracing::subscriber::with_default(subscriber, || config.validate().unwrap());
+        crate::testutil::log_capture::with_default(subscriber, || config.validate().unwrap());
         let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
         assert!(logs.contains("WARN"), "{logs}");
         assert!(logs.contains("allow_insecure_remote_tls"), "{logs}");

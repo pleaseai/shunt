@@ -444,7 +444,7 @@ mod tests {
 
         let mut config = base();
         config.server.default_provider = "antigravity-cli".to_string();
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             warn_if_routes_to_antigravity_cli(&config);
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -465,7 +465,7 @@ mod tests {
             .without_time()
             .finish();
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             warn_if_routes_to_antigravity_cli(&base());
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -486,7 +486,7 @@ mod tests {
             .without_time()
             .finish();
 
-        tracing::subscriber::with_default(subscriber, emit);
+        crate::testutil::log_capture::with_default(subscriber, emit);
         let logs = output.lock().unwrap().clone();
         String::from_utf8(logs).unwrap()
     }

@@ -10,6 +10,7 @@
 
 pub mod codex_jwt;
 pub mod jwt;
+pub mod log_capture;
 
 /// Serializes every test in a binary that touches the process environment.
 ///

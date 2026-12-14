@@ -1833,7 +1833,7 @@ mod tests {
             .without_time()
             .finish();
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             // Same collision set, called twice: only the first call should warn.
             scan_cached("codex-warn-dedup", &dir, None, colliding).unwrap();
             scan_cached("codex-warn-dedup", &dir, None, colliding).unwrap();
@@ -1873,7 +1873,7 @@ mod tests {
             .with_ansi(false)
             .without_time()
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             scan_cached("codex-warn-dedup", &dir, None, different_collision).unwrap();
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();

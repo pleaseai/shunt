@@ -1737,7 +1737,7 @@ async fn restored_stale_quota_reprobes_once_then_uses_healthy_account() {
     let session_id = session_id_for_account(0, &["acct-restored-a", "acct-restored-b"]);
     let logs = Arc::new(Mutex::new(Vec::new()));
     let subscriber = reprobe_log_subscriber(&logs);
-    let _subscriber_guard = tracing::subscriber::set_default(subscriber);
+    let _subscriber_guard = common::log_capture::set_default(subscriber);
 
     let response = post_messages(&gateway, Some(&session_id)).await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -1811,7 +1811,7 @@ async fn missing_stale_probe_token_cancels_before_healthy_fallback() {
         session_id_for_account(0, &["acct-missing-fallback-a", "acct-missing-fallback-b"]);
     let logs = Arc::new(Mutex::new(Vec::new()));
     let subscriber = reprobe_log_subscriber(&logs);
-    let _subscriber_guard = tracing::subscriber::set_default(subscriber);
+    let _subscriber_guard = common::log_capture::set_default(subscriber);
 
     let response = post_messages(&gateway, Some(&session_id)).await;
     assert_eq!(response.status(), StatusCode::OK);

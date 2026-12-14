@@ -590,7 +590,7 @@ fn assert_finish_wiring(
     // what sibling tests emitted for the same key.
     let _throttle = crate::observability::throttle::test_support::scoped();
 
-    let events = tracing::subscriber::with_default(subscriber, || {
+    let events = crate::testutil::log_capture::with_default(subscriber, || {
         sentry::test::with_captured_events(|| {
             let span = tracing::info_span!(
                 "test_stream_request",

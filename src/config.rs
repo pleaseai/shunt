@@ -6290,6 +6290,8 @@ mod tests {
 
     use figment::providers::Format;
 
+    use crate::testutil::log_capture::capture_logs;
+
     use super::{
         config_file_candidates, default_auth_header, host_is_chatgpt, host_is_kimi,
         identity_collisions, AccountConfig, AdminConfig, AdminKey, AdminOidcConfig, AuthMode,
@@ -6965,24 +6967,6 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
-    }
-
-    fn capture_logs<F, T>(operation: F) -> (T, String)
-    where
-        F: FnOnce() -> T,
-    {
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let writer_output = Arc::clone(&output);
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || BufferWriter {
-                buffer: Arc::clone(&writer_output),
-            })
-            .with_ansi(false)
-            .without_time()
-            .finish();
-        let result = tracing::subscriber::with_default(subscriber, operation);
-        let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
-        (result, logs)
     }
 
     fn account(name: &str) -> AccountConfig {
@@ -8674,7 +8658,7 @@ provider = "deepseek"
             .with_ansi(false)
             .without_time()
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             admin
                 .resolve()
                 .expect("a short legacy token must not fail startup");
@@ -12220,7 +12204,7 @@ target = "judge-alias"
             ..Config::default()
         };
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             config.validate().unwrap();
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -12248,7 +12232,7 @@ target = "judge-alias"
             ..Config::default()
         };
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             config.validate().unwrap();
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -12271,7 +12255,8 @@ target = "judge-alias"
         let mut config = Config::default();
         config.providers.get_mut("xai").unwrap().service_tier = Some("priority".to_string());
 
-        let config = tracing::subscriber::with_default(subscriber, || config.validate().unwrap());
+        let config =
+            crate::testutil::log_capture::with_default(subscriber, || config.validate().unwrap());
         assert_eq!(config.responses_flavor("xai"), ResponsesFlavor::Xai);
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
 
@@ -12294,7 +12279,7 @@ target = "judge-alias"
         let mut config = Config::default();
         config.providers.get_mut("openai").unwrap().service_tier = Some("priority".to_string());
 
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             config.validate().unwrap();
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -12316,7 +12301,8 @@ target = "judge-alias"
         let mut config = Config::default();
         config.providers.get_mut("xai").unwrap().service_tier = Some("default".to_string());
 
-        let config = tracing::subscriber::with_default(subscriber, || config.validate().unwrap());
+        let config =
+            crate::testutil::log_capture::with_default(subscriber, || config.validate().unwrap());
         assert_eq!(config.responses_flavor("xai"), ResponsesFlavor::Xai);
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
 
@@ -14080,7 +14066,8 @@ provider = "kimi"
             .with_ansi(false)
             .without_time()
             .finish();
-        let config = tracing::subscriber::with_default(subscriber, || Config::load(Some(&path)));
+        let config =
+            crate::testutil::log_capture::with_default(subscriber, || Config::load(Some(&path)));
         assert!(config.is_ok());
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
         assert!(logs.contains("[sentry].dsn"), "{logs}");
@@ -14128,8 +14115,9 @@ provider = "kimi"
             .with_ansi(false)
             .without_time()
             .finish();
-        let config =
-            tracing::subscriber::with_default(subscriber, || Config::load(Some(&path)).unwrap());
+        let config = crate::testutil::log_capture::with_default(subscriber, || {
+            Config::load(Some(&path)).unwrap()
+        });
         assert_eq!(config.sentry.as_ref().unwrap().dsn.expose(), dsn);
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
         // `Config::load` always emits an unconditional "loaded config" INFO
@@ -14179,7 +14167,7 @@ provider = "kimi"
             .with_ansi(false)
             .without_time()
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             Config::load(Some(&path)).unwrap();
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -14241,8 +14229,9 @@ provider = "kimi"
             .with_ansi(false)
             .without_time()
             .finish();
-        let config =
-            tracing::subscriber::with_default(subscriber, || Config::load(Some(&path)).unwrap());
+        let config = crate::testutil::log_capture::with_default(subscriber, || {
+            Config::load(Some(&path)).unwrap()
+        });
         // Advisory only: a literal secret at an ambiguous path must never
         // fail the load, and the value itself still resolves normally.
         assert_eq!(config.sentry.as_ref().unwrap().dsn.expose(), shared);
@@ -14296,7 +14285,7 @@ provider = "kimi"
             .with_ansi(false)
             .without_time()
             .finish();
-        tracing::subscriber::with_default(subscriber, || {
+        crate::testutil::log_capture::with_default(subscriber, || {
             Config::load(Some(&path)).unwrap();
         });
         let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
@@ -14360,7 +14349,7 @@ provider = "kimi"
                 .with_ansi(false)
                 .without_time()
                 .finish();
-            tracing::subscriber::with_default(subscriber, || {
+            crate::testutil::log_capture::with_default(subscriber, || {
                 Config::load(Some(&path)).unwrap();
             });
             let _ = std::fs::remove_dir_all(dir);
@@ -14454,7 +14443,7 @@ provider = "kimi"
                 .with_ansi(false)
                 .without_time()
                 .finish();
-            tracing::subscriber::with_default(subscriber, || {
+            crate::testutil::log_capture::with_default(subscriber, || {
                 Config::load(Some(&path)).unwrap();
             });
             let _ = std::fs::remove_dir_all(dir);

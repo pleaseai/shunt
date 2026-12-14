@@ -2,6 +2,8 @@
 
 //! Test-only harnesses shared by inline test modules.
 
+pub(crate) mod log_capture;
+
 /// A raw one-shot HTTP responder for a terminal error status whose body
 /// stalls part-way: the headers (and with them the client's send) resolve
 /// immediately, and the declared content-length completes only when the test

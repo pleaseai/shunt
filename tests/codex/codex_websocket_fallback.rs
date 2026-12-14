@@ -1134,7 +1134,7 @@ async fn websocket_pool_does_not_reprobe_restored_stale_account_on_http_fallback
 
     let logs = Arc::new(StdMutex::new(Vec::new()));
     let subscriber = reprobe_log_subscriber(&logs);
-    let _subscriber_guard = tracing::subscriber::set_default(subscriber);
+    let _subscriber_guard = common::log_capture::set_default(subscriber);
     let response = reqwest::Client::new()
         .post(format!("{}/v1/messages", gateway.base_url))
         .header("content-type", "application/json")

@@ -432,8 +432,9 @@ async fn a_body_limit_rejection_still_records_the_client_attribution() {
     headers.insert("originator", "codex_cli_rs".parse().unwrap());
 
     let captured = SpanFieldCapture::default();
-    let _subscriber =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(captured.clone()));
+    let _subscriber = crate::testutil::log_capture::set_default(
+        tracing_subscriber::registry().with(captured.clone()),
+    );
     let span = tracing::info_span!(
         "codex_endpoint_request",
         shunt.client_kind = tracing::field::Empty,

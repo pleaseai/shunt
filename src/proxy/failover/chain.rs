@@ -399,40 +399,13 @@ fn remember_failure(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::Write,
-        sync::{Arc, Mutex},
-    };
-
     use axum::http::StatusCode;
 
     use super::{log_before_headers_advance, log_error_advance};
     use crate::{accounts::UpstreamSkips, proxy::failover::record_refusal};
 
-    struct BufferWriter(Arc<Mutex<Vec<u8>>>);
-
-    impl Write for BufferWriter {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-
     fn capture(operation: impl FnOnce()) -> String {
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let writer_output = Arc::clone(&output);
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || BufferWriter(Arc::clone(&writer_output)))
-            .with_ansi(false)
-            .without_time()
-            .finish();
-        tracing::subscriber::with_default(subscriber, operation);
-        let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
-        logs
+        crate::testutil::log_capture::capture_logs(operation).1
     }
 
     /// The upstream's text must travel under its own key.
