@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.67.0](https://github.com/pleaseai/shunt/compare/v0.66.2...v0.67.0) (2026-12-14)
+
+
+### Features
+
+* **codex:** native tool search for gpt-6.3-astra ([#930](https://github.com/pleaseai/shunt/issues/930)) ([a85f5fd](https://github.com/pleaseai/shunt/commit/a85f5fde190aa93d08daf872a2807038409d66b1))
+
+
+### Bug Fixes
+
+* **codex:** bump client identity to 0.177.1 ([#929](https://github.com/pleaseai/shunt/issues/929)) ([60bfdc8](https://github.com/pleaseai/shunt/commit/60bfdc8cdc1aa439b7d150d0aa3a38a5face1a3e))
+* **codex:** treat nested OpenAI refresh token revocation codes as terminal ([#928](https://github.com/pleaseai/shunt/issues/928)) ([6dfde65](https://github.com/pleaseai/shunt/commit/6dfde65f580bca85abde53322046d5503a6e4403))
+
 ## [0.66.2](https://github.com/pleaseai/shunt/compare/v0.66.1...v0.66.2) (2026-12-02)
 
 
