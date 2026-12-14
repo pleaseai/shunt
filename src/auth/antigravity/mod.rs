@@ -308,35 +308,18 @@ pub(crate) use crate::config::CONFIG_ENV_LOCK as ANTIGRAVITY_AUTH_FILE_ENV_LOCK;
 
 #[cfg(test)]
 mod tests {
-    use std::env;
-    use std::io;
-    use std::path::PathBuf;
-    use std::sync::{Arc, Mutex};
-
     use crate::config::{
         AuthMode, Config, ModelConfig, ProviderKind, RouteConfig, RoutePrefixConfig,
     };
+    use crate::testutil::log_capture::capture_logs;
+    use std::env;
+    use std::path::PathBuf;
 
     use super::{
         antigravity_migration_error, default_antigravity_auth_path, login_base_url,
         routes_to_antigravity, routes_to_antigravity_cli, warn_if_antigravity_pinned_to_production,
         warn_if_routes_to_antigravity_cli, ANTIGRAVITY_AUTH_FILE_ENV_LOCK,
     };
-
-    struct BufferWriter {
-        buffer: Arc<Mutex<Vec<u8>>>,
-    }
-
-    impl std::io::Write for BufferWriter {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.buffer.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
 
     /// Turn the built-in `antigravity` provider into the one under test without
     /// hand-building a provider: `Config::default()` already seeds it.
@@ -432,22 +415,11 @@ mod tests {
 
     #[test]
     fn a_routed_cli_config_warns_about_the_deprecated_kind() {
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let writer_output = Arc::clone(&output);
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || BufferWriter {
-                buffer: Arc::clone(&writer_output),
-            })
-            .with_ansi(false)
-            .without_time()
-            .finish();
-
         let mut config = base();
         config.server.default_provider = "antigravity-cli".to_string();
-        crate::testutil::log_capture::with_default(subscriber, || {
+        let (_, logs) = capture_logs(|| {
             warn_if_routes_to_antigravity_cli(&config);
         });
-        let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
 
         assert!(logs.contains("antigravity_cli"), "{logs}");
         assert!(logs.contains("deprecated"), "{logs}");
@@ -455,20 +427,9 @@ mod tests {
 
     #[test]
     fn a_default_config_does_not_warn_about_the_deprecated_kind() {
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let writer_output = Arc::clone(&output);
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || BufferWriter {
-                buffer: Arc::clone(&writer_output),
-            })
-            .with_ansi(false)
-            .without_time()
-            .finish();
-
-        crate::testutil::log_capture::with_default(subscriber, || {
+        let (_, logs) = capture_logs(|| {
             warn_if_routes_to_antigravity_cli(&base());
         });
-        let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
 
         assert!(logs.is_empty(), "{logs}");
     }
@@ -476,19 +437,7 @@ mod tests {
     /// Run `emit` with a capturing subscriber installed and return what it
     /// logged.
     fn captured_logs(emit: impl FnOnce()) -> String {
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let writer_output = Arc::clone(&output);
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || BufferWriter {
-                buffer: Arc::clone(&writer_output),
-            })
-            .with_ansi(false)
-            .without_time()
-            .finish();
-
-        crate::testutil::log_capture::with_default(subscriber, emit);
-        let logs = output.lock().unwrap().clone();
-        String::from_utf8(logs).unwrap()
+        capture_logs(emit).1
     }
 
     /// A production-pinned copy of the seeded Antigravity provider, declared

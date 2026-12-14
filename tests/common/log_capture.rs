@@ -52,6 +52,7 @@ pub fn capture_logs<T>(run: impl FnOnce() -> T) -> (T, String) {
         .without_time()
         .finish();
     let result = with_default(subscriber, run);
-    let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+    let bytes = std::mem::take(&mut *output.lock().unwrap());
+    let logs = String::from_utf8(bytes).unwrap();
     (result, logs)
 }

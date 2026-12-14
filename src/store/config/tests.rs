@@ -323,30 +323,9 @@ mod postgres_feature {
 
     #[test]
     fn opt_out_logs_a_warning_without_credentials() {
-        use std::sync::{Arc, Mutex};
-
-        #[derive(Clone)]
-        struct Buf(Arc<Mutex<Vec<u8>>>);
-        impl std::io::Write for Buf {
-            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-                self.0.lock().unwrap().extend_from_slice(bytes);
-                Ok(bytes.len())
-            }
-            fn flush(&mut self) -> std::io::Result<()> {
-                Ok(())
-            }
-        }
-        let buf = Buf(Arc::new(Mutex::new(Vec::new())));
-        let writer = buf.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || writer.clone())
-            .with_ansi(false)
-            .without_time()
-            .finish();
         let mut config = postgres("postgres://u:hunter2@db.example/shunt");
         config.allow_insecure_remote_tls = true;
-        crate::testutil::log_capture::with_default(subscriber, || config.validate().unwrap());
-        let logs = String::from_utf8(buf.0.lock().unwrap().clone()).unwrap();
+        let (_, logs) = crate::testutil::log_capture::capture_logs(|| config.validate().unwrap());
         assert!(logs.contains("WARN"), "{logs}");
         assert!(logs.contains("allow_insecure_remote_tls"), "{logs}");
         assert!(!logs.contains("hunter2"), "{logs}");

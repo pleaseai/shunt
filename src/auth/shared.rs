@@ -1012,10 +1012,8 @@ impl Drop for EnvVarGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
+    use crate::testutil::log_capture::capture_logs;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn temp_dir(tag: &str) -> PathBuf {
         std::env::temp_dir().join(format!(
@@ -1784,21 +1782,6 @@ mod tests {
         assert_eq!(calls.load(Ordering::Relaxed), 5);
     }
 
-    struct BufferWriter {
-        buffer: Arc<Mutex<Vec<u8>>>,
-    }
-
-    impl std::io::Write for BufferWriter {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            self.buffer.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
     #[test]
     fn scan_cached_dedupes_repeated_collision_warnings_without_mtime() {
         // On a filesystem that cannot report mtime, `scan_cached` bypasses the
@@ -1823,22 +1806,11 @@ mod tests {
             ])
         };
 
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let writer_output = Arc::clone(&output);
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer(move || BufferWriter {
-                buffer: Arc::clone(&writer_output),
-            })
-            .with_ansi(false)
-            .without_time()
-            .finish();
-
-        crate::testutil::log_capture::with_default(subscriber, || {
+        let (_, logs) = capture_logs(|| {
             // Same collision set, called twice: only the first call should warn.
             scan_cached("codex-warn-dedup", &dir, None, colliding).unwrap();
             scan_cached("codex-warn-dedup", &dir, None, colliding).unwrap();
         });
-        let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
         assert_eq!(
             logs.matches("multiple account names share one upstream identity")
                 .count(),
@@ -1862,21 +1834,9 @@ mod tests {
                 },
             ])
         };
-        output.lock().unwrap().clear();
-        let subscriber = tracing_subscriber::fmt()
-            .with_writer({
-                let writer_output = Arc::clone(&output);
-                move || BufferWriter {
-                    buffer: Arc::clone(&writer_output),
-                }
-            })
-            .with_ansi(false)
-            .without_time()
-            .finish();
-        crate::testutil::log_capture::with_default(subscriber, || {
+        let (_, logs) = capture_logs(|| {
             scan_cached("codex-warn-dedup", &dir, None, different_collision).unwrap();
         });
-        let logs = String::from_utf8(output.lock().unwrap().clone()).unwrap();
         assert_eq!(
             logs.matches("multiple account names share one upstream identity")
                 .count(),
