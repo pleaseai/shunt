@@ -128,7 +128,7 @@ codex-fallback = "gpt-5.6-sol"
 | :-- | :-- | :-- | :-- |
 | `anthropic` | `anthropic` | 透传或 Claude OAuth 账号池 | `api.anthropic.com` —— 默认转发调用方自己的凭据;`auth = "claude_oauth"` 可启用池化的订阅凭据 |
 | `openai` | `responses` | `OPENAI_API_KEY` | `api.openai.com/v1` |
-| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` —— 复用 `~/.codex/auth.json`(`codex login`) |
+| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` —— 复用 `~/.codex/auth.json`(`codex login`) · [临时覆盖 CLI 版本](https://shunt.sh/zh-cn/guides/codex/) |
 | `xai` | `responses` | `XAI_API_KEY` | `api.x.ai/v1` —— 开发者 API,按 token 计费 |
 | `grok` | `responses` | xAI OAuth | `cli-chat-proxy.grok.com/v1` —— Grok CLI 代理;复用 `~/.shunt/xai-auth.json`(使用 SuperGrok / X Premium+ 订阅执行 `shunt login xai`),或 `~/.shunt/accounts/xai` 下的命名账户(`shunt login xai --name <name>`,带故障转移的账户池;旧文件仅在该账户池为空时使用,因此添加第一个命名账户会切换所用凭据) |
 | `cursor` | `cursor` | Cursor OAuth | `api2.cursor.sh` —— 复用 `~/.shunt/cursor-auth.json`(`shunt login cursor`) |

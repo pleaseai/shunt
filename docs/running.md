@@ -853,9 +853,10 @@ an accurate window, one model at a time. (Subagents are a separate path — see 
 > missing or too old. The gate keys on the `originator` + `version` headers
 > ([openai/codex#31967](https://github.com/openai/codex/issues/31967)). shunt therefore sends the
 > Codex CLI identity headers (`originator: codex_cli_rs`, `version`, and a matching `user-agent`) on
-> ChatGPT OAuth requests. shunt pins these headers to **openai/codex rust-v0.177.1**. If a future slug demands a newer
-> client, bump the pinned version in `src/adapters/responses/request.rs` (`CODEX_USER_AGENT` /
-> `CODEX_CLIENT_VERSION`).
+> ChatGPT OAuth requests. The default version is `0.177.1`. If a new model requires a newer
+> client, temporarily set `SHUNT_CODEX_CLIENT_VERSION=0.177.4` (for example) and restart shunt.
+> This updates both version headers together. Remove the override when shunt's default catches up.
+> See [Codex configuration](codex-configuration.md).
 
 Per-context selection also works via Claude Code's own knobs — divert one agent to a mapped model
 while the main session stays on Claude:
