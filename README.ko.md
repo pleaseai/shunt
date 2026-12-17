@@ -131,7 +131,7 @@ codex-fallback = "gpt-5.6-sol"
 | :-- | :-- | :-- | :-- |
 | `anthropic` | `anthropic` | passthrough 또는 Claude OAuth 계정 풀 | `api.anthropic.com` — 기본적으로 호출자 본인의 자격 증명을 전달하며, `auth = "claude_oauth"`를 쓰면 풀링된 구독 자격 증명을 사용합니다 |
 | `openai` | `responses` | `OPENAI_API_KEY` | `api.openai.com/v1` |
-| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` — `~/.codex/auth.json`(`codex login`)을 재사용 |
+| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` — `~/.codex/auth.json`(`codex login`)을 재사용 · [CLI 버전 임시 재정의](https://shunt.sh/ko/guides/codex/) |
 | `xai` | `responses` | `XAI_API_KEY` | `api.x.ai/v1` — 개발자 API, 토큰당 과금 |
 | `grok` | `responses` | xAI OAuth | `cli-chat-proxy.grok.com/v1` — Grok CLI 프록시, `~/.shunt/xai-auth.json`을 재사용(SuperGrok / X Premium+ 구독으로 `shunt login xai`), 또는 `~/.shunt/accounts/xai` 아래 이름 있는 계정을 페일오버와 함께 풀로 묶음(`shunt login xai --name <이름>`). 레거시 파일은 이 풀이 비어 있을 때만 사용되므로 첫 이름 있는 계정을 추가하면 자격 증명이 전환됩니다 |
 | `cursor` | `cursor` | Cursor OAuth | `api2.cursor.sh` — `~/.shunt/cursor-auth.json`(`shunt login cursor`)을 재사용 |

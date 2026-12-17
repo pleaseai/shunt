@@ -313,6 +313,7 @@ shunt logout chatgpt-plan --name <account-name>
 | `SHUNT_GATEWAY_TOKEN` / `CLAUDE_CODE_OAUTH_TOKEN` | `shunt token` 向けの静的トークン |
 | `SHUNT_GATEWAY_SESSION_FILE` | `shunt gateway` 系コマンドが使うセッションファイルの変更（既定 `~/.shunt/gateway/session.json`）。上の `SHUNT_GATEWAY_TOKEN` とは無関係 |
 | `CLAUDE_CREDENTIALS` | `shunt token` とリフレッシュ可能な `shunt login claude` インポート向けの代替 credential ファイルパス |
+| `SHUNT_CODEX_CLIENT_VERSION` | ChatGPT OAuth 用の Codex CLI バージョンを一時的に上書きします（例: `0.177.4`）。再起動が必要です。 |
 | `SHUNT_CLAUDE_ACCOUNTS_DIR` | shunt 管理の Claude アカウントストア用の代替ディレクトリ |
 | `SHUNT_KIMI_ACCOUNTS_DIR` | shunt 管理の Kimi Code アカウントストア用の代替ディレクトリ |
 | `SHUNT_XAI_AUTH_FILE` | `--name` なしの `shunt login xai` 向けの代替 credential ファイル（既定 `~/.shunt/xai-auth.json`） |

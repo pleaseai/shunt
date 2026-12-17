@@ -3,25 +3,8 @@
 
 use axum::http::{HeaderMap, HeaderValue};
 
+use crate::auth::codex::identity::{IDENTITY, ORIGINATOR};
 use crate::{auth::Credential, routing::Route, server::AppState};
-
-/// These headers mirror the client identity from openai/codex rust-v0.177.1.
-///
-/// The ChatGPT backend routes newer model slugs (e.g. gpt-6-sol and gpt-6-luna,
-/// which have `minimal_client_version: 0.155.0`) by client identity and
-/// answers "Model not found" — not an entitlement error — when the identity
-/// is missing or too old. Per openai/codex#31967 the gate keys on the
-/// `originator` + `version` header combination; the `user-agent` is sent for
-/// fidelity with Codex, which builds it as
-/// `{originator}/{version} ({os} {os_version}; {arch}) {terminal}`
-/// (codex-rs/login/src/auth/default_client.rs) and sends the bare CLI
-/// version in a `version` header (codex-rs/model-provider-info/src/lib.rs).
-/// Bump both together when a new slug requires a newer client version.
-/// `pub(crate)`: also reused by `crate::auth::codex::usage` (the wham/usage
-/// poller) so its CLI identity headers cannot drift from the Responses
-/// adapter's own.
-pub(crate) const CODEX_USER_AGENT: &str = "codex_cli_rs/0.177.1";
-pub(crate) const CODEX_CLIENT_VERSION: &str = "0.177.1";
 
 /// Grok CLI identity, mirrored from the official Grok CLI (via
 /// raine/claude-code-proxy `src/providers/grok/client.rs`). The subscription
@@ -343,9 +326,9 @@ pub(super) fn request_builder(
             request = request
                 .bearer_auth(access_token)
                 .header("chatgpt-account-id", account_id)
-                .header("originator", "codex_cli_rs")
-                .header("user-agent", CODEX_USER_AGENT)
-                .header("version", CODEX_CLIENT_VERSION);
+                .header("originator", ORIGINATOR)
+                .header("user-agent", IDENTITY.user_agent.as_str())
+                .header("version", IDENTITY.version.as_str());
             // Omitted, never fatal, when the client-controlled model makes an
             // unusable value — see [`routing_hint`].
             if let Some(hint) = routing_hint(route) {
@@ -954,11 +937,11 @@ mod tests {
         assert_eq!(request.headers().get("originator").unwrap(), "codex_cli_rs");
         assert_eq!(
             request.headers().get("user-agent").unwrap(),
-            super::CODEX_USER_AGENT
+            super::IDENTITY.user_agent.as_str()
         );
         assert_eq!(
             request.headers().get("version").unwrap(),
-            super::CODEX_CLIENT_VERSION
+            super::IDENTITY.version.as_str()
         );
         // No service tier on the route ⇒ the routing hint carries the model alone.
         assert_eq!(
@@ -1076,9 +1059,12 @@ mod tests {
         assert_eq!(request.headers().get("originator").unwrap(), "codex_cli_rs");
         assert_eq!(
             request.headers().get("user-agent").unwrap(),
-            "codex_cli_rs/0.177.1"
+            format!("codex_cli_rs/{}", super::IDENTITY.version).as_str()
         );
-        assert_eq!(request.headers().get("version").unwrap(), "0.177.1");
+        assert_eq!(
+            request.headers().get("version").unwrap(),
+            super::IDENTITY.version.as_str()
+        );
         assert_eq!(
             request.headers().get("x-codex-routing-hint").unwrap(),
             "model=gpt-6.1-sol"
@@ -1180,7 +1166,7 @@ mod tests {
         assert_eq!(request.headers().get("originator").unwrap(), "codex_cli_rs");
         assert_eq!(
             request.headers().get("version").unwrap(),
-            super::CODEX_CLIENT_VERSION
+            super::IDENTITY.version.as_str()
         );
     }
 

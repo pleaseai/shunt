@@ -39,8 +39,8 @@
 use anyhow::Context;
 use serde_json::Value;
 
+use super::identity::{IDENTITY, ORIGINATOR};
 use crate::accounts::{codex_window_bucket, CodexWindow, UsageSnapshot, UsageWindow};
-use crate::adapters::responses::request::{CODEX_CLIENT_VERSION, CODEX_USER_AGENT};
 
 /// Path appended to a provider's base URL to reach the usage endpoint.
 pub const USAGE_PATH: &str = "/wham/usage";
@@ -77,9 +77,9 @@ pub(crate) async fn fetch_usage_report(
         .get(&url)
         .header("authorization", format!("Bearer {access_token}"))
         .header("chatgpt-account-id", account_id)
-        .header("originator", "codex_cli_rs")
-        .header("user-agent", CODEX_USER_AGENT)
-        .header("version", CODEX_CLIENT_VERSION)
+        .header("originator", ORIGINATOR)
+        .header("user-agent", IDENTITY.user_agent.as_str())
+        .header("version", IDENTITY.version.as_str())
         // The shared client carries no default timeout; bound this background poll
         // so a hung connection can never stall the poller task indefinitely.
         .timeout(std::time::Duration::from_secs(10))
@@ -642,8 +642,8 @@ mod tests {
             .and(header("authorization", format!("Bearer {token}")))
             .and(header("chatgpt-account-id", "acct-123"))
             .and(header("originator", "codex_cli_rs"))
-            .and(header("user-agent", CODEX_USER_AGENT))
-            .and(header("version", CODEX_CLIENT_VERSION))
+            .and(header("user-agent", IDENTITY.user_agent.as_str()))
+            .and(header("version", IDENTITY.version.as_str()))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "rate_limit": {
                     "primary_window": {

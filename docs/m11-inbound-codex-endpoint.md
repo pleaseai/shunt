@@ -243,16 +243,18 @@ the Codex CLI speaks the same wire protocol to shunt that it would speak directl
 
 ### Header passthrough
 
-Because the inbound client **is** a real Codex CLI (unlike the `/v1/messages` path, where shunt
-*impersonates* one), the passthrough forwards the client's **own request headers verbatim** rather
-than synthesizing them. shunt's translating path builds a fresh request with a hardcoded Codex
-identity (`originator=codex_cli_rs`, `user-agent=codex_cli_rs/0.177.1`, `version=0.177.1`,
-`OpenAI-Beta: responses=experimental`) and session/window headers derived from the resolved
-conversation id — a routed request that arrives with the CLI's own `thread-id`,
-`x-client-request-id`, or `x-codex-window-id` keeps those values verbatim, and only the absent
-ones are generated (`session-id` always stays shunt's resolved id, so it equals the body's
-`prompt_cache_key`); the
-inbound passthrough does **not** — it forwards whatever `version`, `originator`, `user-agent`,
+On translated requests, shunt synthesizes a Codex client identity only for ChatGPT OAuth
+(`Credential::ChatGptOAuth`). The defaults are `originator=codex_cli_rs`,
+`user-agent=codex_cli_rs/0.177.1` and `version=0.177.1`. `SHUNT_CODEX_CLIENT_VERSION`
+overrides the version in both `user-agent` and `version`. API-key and xAI routes omit this identity.
+
+For these ChatGPT OAuth requests, shunt also sends `OpenAI-Beta: responses=experimental`
+and derives session/window headers from the resolved conversation id. A routed request
+keeps the CLI's `thread-id`, `x-client-request-id` and `x-codex-window-id` when present.
+shunt generates missing values and always sets `session-id` to the resolved id so it
+matches the body's `prompt_cache_key`.
+
+Inbound passthrough forwards whatever `version`, `originator`, `user-agent`,
 `OpenAI-Beta`, `session-id`, `thread-id`, `x-codex-window-id`, `x-codex-*`, `content-type`, and
 `accept` the Codex CLI sent, so the client's **real** version drives the backend's
 `minimal_client_version` model gating (see

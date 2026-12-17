@@ -2194,11 +2194,11 @@ mod tests {
             .and(header("originator", "codex_cli_rs"))
             .and(header(
                 "user-agent",
-                crate::adapters::responses::request::CODEX_USER_AGENT,
+                crate::auth::codex::identity::IDENTITY.user_agent.as_str(),
             ))
             .and(header(
                 "version",
-                crate::adapters::responses::request::CODEX_CLIENT_VERSION,
+                crate::auth::codex::identity::IDENTITY.version.as_str(),
             ))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "rate_limit": {
