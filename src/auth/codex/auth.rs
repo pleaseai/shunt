@@ -35,6 +35,7 @@ const INVALID_GRANT: &str = "invalid_grant";
 /// OpenAI's nested `{"error": {"code": "<code>", ...}}` envelope).
 const TERMINAL_REFRESH_CODES: &[&str] = &[
     INVALID_GRANT,
+    "invalid_refresh_token",
     "refresh_token_expired",
     "refresh_token_reused",
     "refresh_token_invalidated",
@@ -1320,6 +1321,7 @@ mod tests {
         use wiremock::{Mock, MockServer, ResponseTemplate};
 
         for code in [
+            "invalid_refresh_token",
             "refresh_token_invalidated",
             "refresh_token_expired",
             "refresh_token_reused",
