@@ -3887,6 +3887,8 @@ fn normalize_service_tier_value(value: &str) -> Option<&'static str> {
 
 impl Config {
     pub fn load(path: Option<&Path>) -> Result<Self, ConfigError> {
+        // Surface invalid overrides at startup (including shunt check), once per process.
+        std::sync::LazyLock::force(&crate::auth::codex::identity::IDENTITY);
         let path = match path {
             Some(path) => Some(path.to_path_buf()),
             None => Self::find_config_file(),

@@ -130,7 +130,7 @@ codex-fallback = "gpt-5.6-sol"
 | :-- | :-- | :-- | :-- |
 | `anthropic` | `anthropic` | passthrough または Claude OAuth アカウントプール | `api.anthropic.com` — デフォルトでは呼び出し元自身の認証情報を転送。`auth = "claude_oauth"` でプールされたサブスクリプション認証情報を利用可能 |
 | `openai` | `responses` | `OPENAI_API_KEY` | `api.openai.com/v1` |
-| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` — `~/.codex/auth.json`（`codex login`）を再利用 |
+| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` — `~/.codex/auth.json`（`codex login`）を再利用 · [CLI バージョンの一時的な変更](https://shunt.sh/ja/guides/codex/) |
 | `xai` | `responses` | `XAI_API_KEY` | `api.x.ai/v1` — 開発者向け API、トークン単位の課金 |
 | `grok` | `responses` | xAI OAuth | `cli-chat-proxy.grok.com/v1` — Grok CLI プロキシ。`~/.shunt/xai-auth.json` を再利用（SuperGrok / X Premium+ サブスクリプションで `shunt login xai`）、または `~/.shunt/accounts/xai` 以下の名前付きアカウント（`shunt login xai --name <name>`、フェイルオーバー付きでプール）。レガシーファイルはこのプールが空のときだけ使われるため、最初の名前付きアカウントを追加すると認証情報が切り替わります |
 | `cursor` | `cursor` | Cursor OAuth | `api2.cursor.sh` — `~/.shunt/cursor-auth.json`（`shunt login cursor`）を再利用 |

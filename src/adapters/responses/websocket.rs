@@ -21,8 +21,9 @@ use super::codex_ws::{self, CodexWsError, CodexWsEvents};
 use super::context::ForwardOptions;
 use super::early_stream::InputEstimate;
 use super::error::build_upstream_error;
-use super::request::{responses_url, routing_hint, CODEX_CLIENT_VERSION, CODEX_USER_AGENT};
+use super::request::{responses_url, routing_hint};
 use super::ws_stream::{json_events_response, stream_events_response};
+use crate::auth::codex::identity::{IDENTITY, ORIGINATOR};
 
 /// The identity inputs for a turn's handshake headers: the connection pool
 /// key (the turn's thread scope — the child's on a delegated turn — and
@@ -554,9 +555,9 @@ fn websocket_headers(
         } => {
             set("authorization", format!("Bearer {access_token}"))?;
             set("chatgpt-account-id", account_id)?;
-            set("originator", "codex_cli_rs".to_string())?;
-            set("user-agent", CODEX_USER_AGENT.to_string())?;
-            set("version", CODEX_CLIENT_VERSION.to_string())?;
+            set("originator", ORIGINATOR.to_string())?;
+            set("user-agent", IDENTITY.user_agent.clone())?;
+            set("version", IDENTITY.version.clone())?;
             // Same session identity the HTTP transport sends: the backend
             // derives prompt-cache affinity from `session-id`, and its value
             // must equal the body's `prompt_cache_key` (see `request.rs`).
@@ -1174,6 +1175,8 @@ mod tests {
         assert!(headers.get("x-client-request-id").is_none());
         assert!(headers.get("x-codex-window-id").is_none());
         assert_eq!(headers.get("originator").unwrap(), "codex_cli_rs");
+        assert_eq!(headers["user-agent"], super::IDENTITY.user_agent.as_str());
+        assert_eq!(headers["version"], super::IDENTITY.version.as_str());
     }
 
     #[test]

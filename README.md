@@ -130,7 +130,7 @@ These providers are seeded by default, so `provider = "<name>"` routes to them w
 | :-- | :-- | :-- | :-- |
 | `anthropic` | `anthropic` | passthrough or Claude OAuth account pool | `api.anthropic.com` — forwards the caller's credential by default; `auth = "claude_oauth"` enables pooled subscription credentials |
 | `openai` | `responses` | `OPENAI_API_KEY` | `api.openai.com/v1` |
-| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` — reuses `~/.codex/auth.json` (`codex login`) |
+| `codex` | `responses` | ChatGPT OAuth | `chatgpt.com/backend-api` — reuses `~/.codex/auth.json` (`codex login`) · [Temporary CLI version override](https://shunt.sh/guides/codex/) |
 | `xai` | `responses` | `XAI_API_KEY` | `api.x.ai/v1` — the developer API, billed per token |
 | `grok` | `responses` | xAI OAuth | `cli-chat-proxy.grok.com/v1` — the Grok CLI proxy; reuses `~/.shunt/xai-auth.json` (`shunt login xai` with a SuperGrok / X Premium+ subscription), or named accounts under `~/.shunt/accounts/xai` (`shunt login xai --name <name>`, pooled with failover; the legacy file is used only while that pool is empty, so adding the first named account switches credentials) |
 | `cursor` | `cursor` | Cursor OAuth | `api2.cursor.sh` — reuses `~/.shunt/cursor-auth.json` (`shunt login cursor`) |

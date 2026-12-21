@@ -17,9 +17,6 @@ mod sse_parse;
 // winner kinds end the outward stream at the terminal frame under the same
 // budget and the same pooling rule.
 pub(crate) use sse_parse::spawn_terminal_drain;
-// `pub(crate)` (not private): `crate::auth::codex::usage` reuses `CODEX_USER_AGENT`/
-// `CODEX_CLIENT_VERSION` for the wham/usage poller so the CLI identity headers on
-// that endpoint can never drift from the ones the Responses adapter itself sends.
 pub(crate) mod request;
 mod websocket;
 mod ws_stream;

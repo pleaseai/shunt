@@ -180,16 +180,28 @@ For a Codex request shunt sends the Codex-CLI identity so client-version gating 
 | `authorization` | `Bearer <access_token>` |
 | `chatgpt-account-id` | `<account_id>` |
 | `originator` | `codex_cli_rs` |
-| `user-agent` | `codex_cli_rs/0.177.1` (`CODEX_USER_AGENT`) |
-| `version` | `0.177.1` (`CODEX_CLIENT_VERSION`) |
+| `user-agent` | `codex_cli_rs/0.177.1` (default) |
+| `version` | `0.177.1` (default) |
 | `x-codex-routing-hint` | `model=<upstream_model>`, or `model=<upstream_model>;tier=<service_tier>` when a tier is set — omitted when the model can't be safely put in a header (see below) |
 | `OpenAI-Beta` | `responses=experimental` |
 | `content-type` | `application/json` |
 | `content-encoding` | `zstd` — only when the request body was compressed (see §4.5) |
 
-shunt pins `user-agent` and `version` to **openai/codex rust-v0.177.1**. If a future slug
-demands a newer client, bump `CODEX_USER_AGENT` / `CODEX_CLIENT_VERSION` in
-`src/adapters/responses/request.rs`.
+If a newly released model requires a newer Codex CLI than shunt advertises, temporarily
+set `SHUNT_CODEX_CLIENT_VERSION` to a known working release when starting shunt:
+
+```sh
+SHUNT_CODEX_CLIENT_VERSION=0.177.4 shunt run
+```
+
+The value must be three decimal version components, such as `0.177.4`. An empty or invalid
+value logs one warning and selects the built-in default. The same version sets both
+`version` and `user-agent` (`codex_cli_rs/0.177.4` in this example) for ChatGPT OAuth
+HTTP requests, WebSocket handshakes and usage polling. The originator stays `codex_cli_rs`.
+Inbound Codex passthrough keeps the caller's headers.
+
+The override is process-wide and read once at startup. Remove it and restart shunt when
+the bundled version catches up.
 
 On an entitled account, `gpt-6.1-sol` was rejected with the `0.156.0` identity and completed with `0.159.2`, even though its catalog `minimal_client_version` is 0.153.0. On 2026-11-10 the backend also rejected `gpt-6.1-sol` with the `0.159.3` identity (HTTP 400, "The 'gpt-6.1-sol' model requires a newer version of Codex"), and a `0.167.1` identity completed it. `0.170.0` was the latest stable upstream release on 2026-11-18.
 A stale identity can produce a model-not-supported error even when the account has access.
@@ -838,7 +850,7 @@ auto-discovered accounts, so imported store logins still get pooling.)
 - No model-based routing **by default** — every inbound request goes to the one configured
   provider, regardless of the `model` field in the body. §17.5 opts specific models out of that.
 - **Verbatim header passthrough.** The outbound path *synthesizes* the Codex identity headers of
-  §4.4 (pinned `originator`/`user-agent=codex_cli_rs/0.177.1`/`version=0.177.1`, `OpenAI-Beta`, session
+  §4.4 (default `originator`/`user-agent=codex_cli_rs/0.177.1`/`version=0.177.1`, `OpenAI-Beta`, session
   headers). The inbound endpoint does **not** — the client already *is* a Codex CLI, so its own
   request headers (`version`, `originator`, `OpenAI-Beta`, `x-codex-*`, …) are forwarded unchanged
   and shunt swaps in **only** the pool account's `Authorization` + `chatgpt-account-id` (and strips
