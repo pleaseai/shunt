@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.68.0](https://github.com/pleaseai/shunt/compare/v0.67.0...v0.68.0) (2026-12-21)
+
+
+### Features
+
+* **codex:** allow overriding the Codex client version at startup ([#936](https://github.com/pleaseai/shunt/issues/936)) ([abff5b3](https://github.com/pleaseai/shunt/commit/abff5b31b6440751ace845cf972d514ff28f35e7))
+
 ## [0.67.0](https://github.com/pleaseai/shunt/compare/v0.66.2...v0.67.0) (2026-12-14)
 
 
