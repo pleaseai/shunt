@@ -3091,6 +3091,8 @@ pub enum ConfigError {
     DecisionModelContextWindowHint { name: String },
     #[error("[decision_models.{name}] {key} must not be empty")]
     EmptyDecisionModelKey { name: String, key: &'static str },
+    #[error("[decision_models.{name}] api_key_env must be the name of an environment variable, without `=`")]
+    InvalidDecisionModelKeyEnv { name: String },
     #[error("[decision_models.{name}] endpoint must be an https URL (http is allowed only on loopback) without userinfo")]
     InvalidDecisionModelEndpoint { name: String },
     #[error("[decision_models.{name}] uses a name already taken by {used_by}")]

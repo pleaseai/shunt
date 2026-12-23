@@ -119,6 +119,10 @@ and the last 10 turns, including assistant turns, tool calls, tool results, and 
 without a window, which is the opening task and the latest user message. The only key
 shunt sends is the one `api_key_env` names, never the caller's credential.
 
+The window starts earlier when needed to keep a tool call with its result, so slightly more
+can be sent. A `system` message inside the conversation counts as a turn and is sent. The
+top-level `system` prompt is not sent.
+
 [`judge_max_images`](#images-the-judge-sees) applies as it does to a chat-model judge.
 A decision model judge always has a turn window, so images in other messages and in
 tool results inside it are not counted and are still sent. A service that rejects

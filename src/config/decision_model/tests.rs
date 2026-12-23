@@ -248,6 +248,21 @@ fn blank_and_suffixed_registrations_are_refused() {
     }
 }
 
+#[test]
+fn a_key_env_that_cannot_be_a_variable_name_is_refused_without_echoing_it() {
+    for key_env in ["DECISION_API_KEY=hunter2", "hunter2\\u0000"] {
+        let registrations = registration("decide", ENDPOINT).replace("DECISION_API_KEY", key_env);
+        let error = load_error(CAPABILITY, &registrations);
+        assert!(
+            matches!(&error, ConfigError::InvalidDecisionModelKeyEnv { name } if name == "decide"),
+            "{error}"
+        );
+        let message = error.to_string();
+        assert!(message.contains("api_key_env"), "{message}");
+        assert!(!message.contains("hunter2"), "{message}");
+    }
+}
+
 /// The unused-row warnings of one pricing row, on a loaded config.
 fn unused_row_warnings(config: &Config, upstream: &str, model: &str) -> usize {
     let mut config = config.clone();

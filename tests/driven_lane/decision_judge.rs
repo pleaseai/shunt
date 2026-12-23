@@ -7,10 +7,11 @@ use serde_json::{json, Value};
 use shunt::config::{Config, DecisionModelConfig};
 use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
 
+use crate::decision_composite::{composite, DECISION};
 use crate::judge_harness::driven::{lane_config_with, only_request_body, Entry, Judge};
 use crate::judge_harness::{
     can_bind_loopback, client, env, start_gateway, tier_reply, TestGateway, CAPABLE_UPSTREAM_MODEL,
-    CLIENT_TOKEN, EFFICIENT_UPSTREAM_MODEL, SESSION,
+    CLIENT_TOKEN, EFFICIENT_UPSTREAM_MODEL, ROUTER_ID, SESSION,
 };
 use crate::{post_with, source, user_turn};
 
@@ -230,6 +231,78 @@ async fn the_service_receives_the_question_and_only_its_own_key() {
     for (index, value) in caller_values.into_iter().enumerate() {
         assert!(!sent.contains(value), "caller value {index} was sent");
     }
+}
+
+#[tokio::test]
+async fn the_service_receives_inline_system_messages_and_whole_tool_pairs() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let mut vars = env().await;
+    vars.set(KEY_ENV, KEY);
+    let tool = |id: &str| {
+        [
+            json!({"role": "assistant", "content": [
+                {"type": "tool_use", "id": id, "name": "Read", "input": {}}]}),
+            json!({"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": id, "content": "ok"}]}),
+        ]
+    };
+    let mut history = vec![
+        json!({"role": "user", "content": "opening task"}),
+        json!({"role": "system", "content": "inline hook output"}),
+    ];
+    history.extend(tool("first"));
+    history.extend(tool("second"));
+
+    // The capability classifier with a window of 3, then with the default.
+    for (window, after_task) in [("recent_turn_window = 3", 4), ("", 5)] {
+        let deployment = Deployment::new(answer(choice("capable", json!({"capable": 0.9})))).await;
+        let router = format!(
+            "type = \"llm_classifier\"\nmode = \"capability\"\nclassifier_target = \"decide\"\n\
+             strong_target = \"capable-alias\"\nweak_target = \"efficient-alias\"\n{window}\n"
+        );
+        let sent = sent_for(&deployment, &router, &history).await;
+
+        assert_eq!(sent.matches("opening task").count(), 1, "{sent}");
+        assert!(!sent.contains("top-level prompt"), "{sent}");
+        assert_eq!(
+            sent.contains("inline hook output"),
+            after_task == 5,
+            "{sent}"
+        );
+        let body = only_request_body(&deployment.service).await;
+        let messages = body["state"].as_array().unwrap();
+        assert_eq!(messages.len(), 1 + after_task, "{window}: {sent}");
+    }
+
+    // A composite consults its judge only when a user turn opens.
+    history.push(json!({"role": "assistant", "content": "done"}));
+    history.push(json!({"role": "user", "content": "next task"}));
+    let deployment = Deployment::new(answer(choice("capable", json!({"capable": 0.9})))).await;
+    let sent = sent_for(&deployment, &composite(DECISION), &history).await;
+    assert!(sent.contains("inline hook output"), "{sent}");
+    assert!(!sent.contains("top-level prompt"), "{sent}");
+}
+
+/// What the decision service is sent for one turn that has a system prompt.
+async fn sent_for(deployment: &Deployment, router: &str, messages: &[Value]) -> String {
+    let gateway = start_gateway(deployment.config(router, &[], KEY_ENV, |_| {})).await;
+    let body = json!({
+        "model": ROUTER_ID, "max_tokens": 16,
+        "system": "top-level prompt", "messages": messages,
+    });
+    let response = client()
+        .post(format!("{}/v1/messages", gateway.base_url))
+        .header("content-type", "application/json")
+        .header("x-shunt-token", CLIENT_TOKEN)
+        .header("x-claude-code-session-id", SESSION)
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    only_request_body(&deployment.service).await.to_string()
 }
 
 /// AC-007.

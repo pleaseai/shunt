@@ -100,6 +100,8 @@ not been compared on real traffic, so compare all three on your own traffic firs
 **The conversation goes to the decision service.** The judge always sends the opening
 task and the last 10 turns, including tool calls, tool results, and images.
 `stage.recent_turn_window` does not change that, because it feeds only the signals.
+Slightly more can be sent to keep a tool call with its result. `system` messages inside the
+conversation count as turns and are sent, but the top-level system prompt is not.
 A composite judge has no image limit. A service that rejects images causes the fallback
 described below.
 

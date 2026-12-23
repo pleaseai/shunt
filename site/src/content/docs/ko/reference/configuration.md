@@ -239,7 +239,11 @@ cache_read = 0.33
 cache_write = 4.125
 ```
 
-범위를 벗어난 multiplier, 누락되었거나 범위를 벗어난 rate, 비어 있는 `upstream`, 구성되지 않은 upstream을 가리키는 `upstream`, 한 upstream에서 같은 모델을 가리키는 두 행은 모두 부팅 시 검증에 실패합니다. 두 행은 문자열이 같을 때가 아니라 같은 모델을 가리킬 때 충돌합니다. `claude-sonnet-4-6`과 `claude-sonnet-4-6-20260217`은 하나의 모델입니다. 내장 모델도 아니고, **해당 행의 `upstream`에서** 어떤 `[[models]]`·`[[routes]]`·`[[route_prefixes]]` 항목으로도 요청할 수 없는 `model`은 오류 대신 경고를 기록합니다. 이 검사는 upstream 단위이며 prefix 라우트도 포함하고, prefix는 라우팅과 달리 대소문자를 구분하지 않고 비교합니다(단, 라우팅은 첫 번째 일치를 사용하므로 다른 곳으로 라우팅하는 앞선 prefix가 대소문자까지 동일한 접두사로 포함하는 prefix는 가려져 포함되지 않습니다). 행은 요청 모델과 대소문자 구분 없이 매칭되므로, 그 모델의 어떤 철자든 해당 upstream으로 라우팅되면 행은 도달 가능하며, 철자를 고르는 쪽은 클라이언트이기 때문입니다. 다른 upstream의 `upstream_model`로만 매핑된 모델은 여전히 경고 대상이고, 해당 행의 upstream에 있는 `[[route_prefixes]]` 항목이 서빙하는 모델은 경고하지 않습니다. `[models.router]` id는 그 라우터의 target과 judge가 해석되는 upstream에서 요청할 수 있고(judge 호출도 라우터 id로 가격이 매겨집니다) `noop` 라우터는 스스로 upstream을 호출하지 않습니다. 같은 항목의 `[models.subagents]` 오버레이는 그 호출도 부모 id로 가격이 매겨지므로 오버레이의 target과 judge가 해석되는 upstream을 더합니다. 그 밖의 upstream에 있는 그 id의 행은 경고합니다. `server.default_provider`를 가리키는 행은 경고하지 않습니다. 라우팅이 어떤 route나 prefix도 잡지 않은 모델을 모두 그 provider로 보내기 때문입니다. 인바운드 Codex 엔드포인트의 provider를 가리키는 행, 그리고 `[[server.codex_endpoint.routes]]` 항목의 provider를 가리키면서 그 route의 모델 또는 upstream 모델을 지정한 행도 경고하지 않습니다. 내장 요금표에는 GPT/Codex 가격이 없으므로, override 행을 추가하기 전까지 Codex 엔드포인트의 모델은 알 수 없는 모델 요율로 청구됩니다.
+범위를 벗어난 multiplier, 누락되었거나 범위를 벗어난 rate, 비어 있는 `upstream`, 구성된 upstream도 `[decision_models]` 항목도 가리키지 않는 `upstream`, 한 upstream에서 같은 모델을 가리키는 두 행은 모두 부팅 시 검증에 실패합니다. 두 행은 문자열이 같을 때가 아니라 같은 모델을 가리킬 때 충돌합니다. `claude-sonnet-4-6`과 `claude-sonnet-4-6-20260217`은 하나의 모델입니다. 내장 모델도 아니고, **해당 행의 `upstream`에서** 어떤 `[[models]]`·`[[routes]]`·`[[route_prefixes]]` 항목으로도 요청할 수 없는 `model`은 오류 대신 경고를 기록합니다. 이 검사는 upstream 단위이며 prefix 라우트도 포함하고, prefix는 라우팅과 달리 대소문자를 구분하지 않고 비교합니다(단, 라우팅은 첫 번째 일치를 사용하므로 다른 곳으로 라우팅하는 앞선 prefix가 대소문자까지 동일한 접두사로 포함하는 prefix는 가려져 포함되지 않습니다). 행은 요청 모델과 대소문자 구분 없이 매칭되므로, 그 모델의 어떤 철자든 해당 upstream으로 라우팅되면 행은 도달 가능하며, 철자를 고르는 쪽은 클라이언트이기 때문입니다. 다른 upstream의 `upstream_model`로만 매핑된 모델은 여전히 경고 대상이고, 해당 행의 upstream에 있는 `[[route_prefixes]]` 항목이 서빙하는 모델은 경고하지 않습니다. `[models.router]` id는 그 라우터의 target과 judge가 해석되는 upstream에서 요청할 수 있고(judge 호출도 라우터 id로 가격이 매겨집니다) `noop` 라우터는 스스로 upstream을 호출하지 않습니다. 같은 항목의 `[models.subagents]` 오버레이는 그 호출도 부모 id로 가격이 매겨지므로 오버레이의 target과 judge가 해석되는 upstream을 더합니다. 그 밖의 upstream에 있는 그 id의 행은 경고합니다. `server.default_provider`를 가리키는 행은 경고하지 않습니다. 라우팅이 어떤 route나 prefix도 잡지 않은 모델을 모두 그 provider로 보내기 때문입니다. 인바운드 Codex 엔드포인트의 provider를 가리키는 행, 그리고 `[[server.codex_endpoint.routes]]` 항목의 provider를 가리키면서 그 route의 모델 또는 upstream 모델을 지정한 행도 경고하지 않습니다. 내장 요금표에는 GPT/Codex 가격이 없으므로, override 행을 추가하기 전까지 Codex 엔드포인트의 모델은 알 수 없는 모델 요율로 청구됩니다.
+
+모델 id는 매칭 전에 정규화됩니다. Claude Code의 `[1m]` 컨텍스트 윈도 힌트, Bedrock 리전 접두사와 `anthropic.` 네임스페이스, Bedrock `-v<major>:<minor>` 버전 접미사, 날짜 스냅샷 접미사(`-20260217`, `@20251101`), 그리고 OpenRouter·Vercel AI Gateway 형식이 대상입니다. 후자는 `anthropic/` 네임스페이스를 제거하고 점으로 쓴 버전을 하이픈으로 바꾸므로 `anthropic/claude-opus-4.8`은 `claude-opus-4-8`로 가격이 매겨집니다. `~anthropic/claude-sonnet-latest` 같은 부동 별칭은 버전을 지정하지 않으므로 가격을 매길 수 없는 상태로 남습니다.
+
+rate는 upstream 단위로 가장 구체적인 것부터 매칭됩니다. upstream 모델 id와 일치하는 override, 다음으로 클라이언트 모델 id와 일치하는 override, 다음으로 같은 내장 모델을 다른 id(날짜 스냅샷, Bedrock id)로 가리키는 override, 다음으로 upstream 모델의 내장 정가(클라이언트 모델의 정가는 쓰지 않으므로, 내장 클라이언트 id를 Anthropic이 아닌 upstream 모델로 재매핑해도 Anthropic 요금으로 과금되지 않음), 그다음은 없음 — 가격을 매길 수 없는 요청입니다. 서버 측 웹 검색은 토큰이 아니라 요청 단위(`$0.01`)로 과금되므로 multiplier만 적용됩니다. 모든 금액은 USD **추정치**로, 보고된 토큰 수를 공개 정가에 대입해 계산하므로 실제 청구서와 센트 단위까지 일치하지는 않습니다.
 
 #### 결정 호출에 가격 매기기
 
@@ -257,14 +261,10 @@ cache_write = 0.10
 ```
 
 행이 없으면 `model`이 내장 정가표에 있는 경우 그 정가로, 그렇지 않으면 위의 알 수 없는 모델
-요율로 청구됩니다. `usage`를 보고하지 않는 응답은 크기로 추정해
-청구하는데, 대개 실제보다 적게 청구됩니다. 비용은 판정 대상 턴의 호출자에게 청구되며, passthrough
-라우트가 그 턴을 처리해도 마찬가지입니다. `2xx` 응답만 청구합니다. 어떤 라우터도 그 모델에 묻지
-않거나 `model`이 두 id 중 어느 것과도 맞지 않으면, 결정 모델의 행은 경고를 남깁니다.
-
-모델 id는 매칭 전에 정규화됩니다. Claude Code의 `[1m]` 컨텍스트 윈도 힌트, Bedrock 리전 접두사와 `anthropic.` 네임스페이스, Bedrock `-v<major>:<minor>` 버전 접미사, 날짜 스냅샷 접미사(`-20260217`, `@20251101`), 그리고 OpenRouter·Vercel AI Gateway 형식이 대상입니다. 후자는 `anthropic/` 네임스페이스를 제거하고 점으로 쓴 버전을 하이픈으로 바꾸므로 `anthropic/claude-opus-4.8`은 `claude-opus-4-8`로 가격이 매겨집니다. `~anthropic/claude-sonnet-latest` 같은 부동 별칭은 버전을 지정하지 않으므로 가격을 매길 수 없는 상태로 남습니다.
-
-rate는 upstream 단위로 가장 구체적인 것부터 매칭됩니다. upstream 모델 id와 일치하는 override, 다음으로 클라이언트 모델 id와 일치하는 override, 다음으로 같은 내장 모델을 다른 id(날짜 스냅샷, Bedrock id)로 가리키는 override, 다음으로 upstream 모델의 내장 정가(클라이언트 모델의 정가는 쓰지 않으므로, 내장 클라이언트 id를 Anthropic이 아닌 upstream 모델로 재매핑해도 Anthropic 요금으로 과금되지 않음), 그다음은 없음 — 가격을 매길 수 없는 요청입니다. 서버 측 웹 검색은 토큰이 아니라 요청 단위(`$0.01`)로 과금되므로 multiplier만 적용됩니다. 모든 금액은 USD **추정치**로, 보고된 토큰 수를 공개 정가에 대입해 계산하므로 실제 청구서와 센트 단위까지 일치하지는 않습니다.
+요율로 청구됩니다. `usage`를 보고하지 않는 응답은 크기로 추정해 청구하는데, 대개 실제보다
+적게 청구됩니다. 비용은 판정 대상 턴의 호출자에게 청구되며, passthrough 라우트가 그 턴을
+처리해도 마찬가지입니다. `2xx` 응답만 청구합니다. 어떤 라우터도 그 모델에 묻지 않거나
+`model`이 두 id 중 어느 것과도 맞지 않으면, 결정 모델의 행은 경고를 남깁니다.
 
 ### `[server.spend.enforcement]` (선택)
 
@@ -1425,7 +1425,7 @@ model = "inception/mercury-decide:free"
 | 키 | 필수 | 의미 |
 | :-- | :-- | :-- |
 | `endpoint` | ✅ | 서비스의 결정 라우트 전체 URL. `https`, 또는 루프백 호스트의 `http`이며 userinfo가 없어야 합니다 |
-| `api_key_env` | ✅ | 서비스 키를 담은 환경 변수. 호출할 때마다 읽어 `Authorization: Bearer`로 보냅니다 |
+| `api_key_env` | ✅ | 서비스 키를 담은 환경 변수. 호출할 때마다 읽어 `Authorization: Bearer`로 보냅니다. 이름에 `=`가 들어가면 안 됩니다 |
 | `model` | ✅ | 서비스에 보내는 모델 이름 |
 
 판정 모델 키에는 `<name>`을 `[1m]` 힌트를 붙이거나 붙이지 않고 적습니다. 이름 자체는 비어 있거나

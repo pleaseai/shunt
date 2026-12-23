@@ -19,7 +19,7 @@ const CAPABLE: &str = "capable-alias";
 const EFFICIENT: &str = "efficient-alias";
 
 /// `judge` is the body of `[classifier]` that names the judge.
-fn composite(judge: &str) -> String {
+pub(crate) fn composite(judge: &str) -> String {
     format!(
         r#"
 type = "composite"
@@ -35,7 +35,7 @@ classify_trigger = "user_turn"
     )
 }
 
-const DECISION: &str = r#"target = "decide""#;
+pub(crate) const DECISION: &str = r#"target = "decide""#;
 const CHAT: &str = "target = \"judge-a\"\nbase_threshold = 0.5";
 
 fn probability(capable: f64) -> ResponseTemplate {

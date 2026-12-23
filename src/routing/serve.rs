@@ -20,10 +20,12 @@
 //!   would never fail open. Dropping that future is also what cancels the
 //!   upstream request, which is why it is awaited in place and never spawned.
 //!
-//! Everything else is deliberately the same as client traffic: the same
-//! `[[upstreams]]` failover chain, the same adapters, the same account pools,
-//! and the same `shunt.requests` / `shunt.latency` series — separated only by
-//! `caller = "router"`.
+//! Everything else about a chat-model call is deliberately the same as client
+//! traffic: the same `[[upstreams]]` failover chain, the same adapters, the
+//! same account pools, and the same `shunt.requests` / `shunt.latency` series,
+//! separated only by `caller = "router"`. A decision-service call
+//! ([`decision`]) is the exception, with no chain, adapter or pool, and not in
+//! those series.
 
 pub(crate) mod bounds;
 pub(crate) mod decision;
@@ -66,7 +68,8 @@ pub(crate) enum JudgeFailure {
     /// rather than a malformed answer. A decision service whose key is unset or
     /// unusable counts here too, although no request is sent.
     UpstreamStatus,
-    /// The reply was not JSON, or was not a Messages response.
+    /// The reply was not JSON, or was not a Messages response. A decision
+    /// reply without a usable answer counts here too.
     InvalidReply,
     /// The neutral request could not be encoded, or the reply decoded.
     Translation,

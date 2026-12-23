@@ -300,7 +300,11 @@ cache_read = 0.33
 cache_write = 4.125
 ```
 
-An out-of-range multiplier, a missing or out-of-range rate, a blank `upstream`, an `upstream` naming no configured upstream, and two rows pricing the same model on one upstream all fail validation at boot. Two rows collide when they name the same model, not merely the same string: `claude-sonnet-4-6` and `claude-sonnet-4-6-20260217` are one model. A `model` that is neither a built-in nor a model any `[[models]]`, `[[routes]]`, or `[[route_prefixes]]` entry can request **on that row's own `upstream`** logs a warning instead: the check is per upstream and covers prefix routes, matched case-insensitively even though routing itself is case-sensitive, except that a prefix shadowed by an earlier prefix routed elsewhere, one that is a case-exact prefix of it, does not count because routing takes the first match (a row matches the request model case-insensitively, so any spelling of its model that routes there makes it reachable, and the client picks the spelling), so a model mapped only as another upstream's `upstream_model` still warns, while one served by a `[[route_prefixes]]` entry on the row's upstream does not. A `[models.router]` id is requestable on the upstreams its targets and judges resolve to — a judge call is priced under the router's id too — while a `noop` router calls no upstream of its own; a `[models.subagents]` overlay on the same entry adds the upstreams its targets and judges resolve to, since its calls are priced under the parent id. A row for the id on any other upstream warns. A row on `server.default_provider` never warns, because routing sends everything no route or prefix claimed to that provider. The same holds for a row on the inbound Codex endpoint's provider, and for a row on a `[[server.codex_endpoint.routes]]` entry's provider that names the route's model or upstream model. The built-in catalog has no GPT or Codex prices, so a Codex-endpoint model bills at the unknown-model rate until you add an override row for it.
+An out-of-range multiplier, a missing or out-of-range rate, a blank `upstream`, an `upstream` naming neither a configured upstream nor a `[decision_models]` entry, and two rows pricing the same model on one upstream all fail validation at boot. Two rows collide when they name the same model, not merely the same string: `claude-sonnet-4-6` and `claude-sonnet-4-6-20260217` are one model. A `model` that is neither a built-in nor a model any `[[models]]`, `[[routes]]`, or `[[route_prefixes]]` entry can request **on that row's own `upstream`** logs a warning instead: the check is per upstream and covers prefix routes, matched case-insensitively even though routing itself is case-sensitive, except that a prefix shadowed by an earlier prefix routed elsewhere, one that is a case-exact prefix of it, does not count because routing takes the first match (a row matches the request model case-insensitively, so any spelling of its model that routes there makes it reachable, and the client picks the spelling), so a model mapped only as another upstream's `upstream_model` still warns, while one served by a `[[route_prefixes]]` entry on the row's upstream does not. A `[models.router]` id is requestable on the upstreams its targets and judges resolve to — a judge call is priced under the router's id too — while a `noop` router calls no upstream of its own; a `[models.subagents]` overlay on the same entry adds the upstreams its targets and judges resolve to, since its calls are priced under the parent id. A row for the id on any other upstream warns. A row on `server.default_provider` never warns, because routing sends everything no route or prefix claimed to that provider. The same holds for a row on the inbound Codex endpoint's provider, and for a row on a `[[server.codex_endpoint.routes]]` entry's provider that names the route's model or upstream model. The built-in catalog has no GPT or Codex prices, so a Codex-endpoint model bills at the unknown-model rate until you add an override row for it.
+
+Model ids are normalized before matching: Claude Code's `[1m]` context-window hint, a Bedrock region prefix and `anthropic.` namespace, a Bedrock `-v<major>:<minor>` version suffix, a dated snapshot suffix (`-20260217`, `@20251101`), and the OpenRouter / Vercel AI Gateway form — the `anthropic/` namespace is stripped and the dotted version hyphenated, so `anthropic/claude-opus-4.8` prices as `claude-opus-4-8`, while a floating alias such as `~anthropic/claude-sonnet-latest` names no version and stays unpriceable.
+
+Rates are matched most-specific-first for one upstream: an override matching the upstream model id, then one matching the client model id, then one naming the same built-in by a different id (a dated snapshot, a Bedrock id), then the built-in list price of the upstream model (never of the client model, so a built-in client id remapped to a non-Anthropic upstream model is not billed at Anthropic rates), then nothing — an unpriceable request. Server-side web search is priced per request (`$0.01`), so only the multiplier applies. All amounts are USD **estimates** computed from reported token counts against published list prices; they will not reconcile to the cent with a provider invoice.
 
 #### Price a decision call
 
@@ -320,14 +324,10 @@ cache_write = 0.10
 
 Without a row, a `model` in the built-in price table is billed at its list price, and any
 other at the unknown-model rate above. A reply that reports no `usage` is billed by an
-estimate from its size, which usually bills too little. The
-charge goes to the caller whose turn was judged, also when a passthrough route serves
-the turn. Only a `2xx` reply is billed. A row for a decision model warns when no router
-asks that model, or when `model` matches neither id.
-
-Model ids are normalized before matching: Claude Code's `[1m]` context-window hint, a Bedrock region prefix and `anthropic.` namespace, a Bedrock `-v<major>:<minor>` version suffix, a dated snapshot suffix (`-20260217`, `@20251101`), and the OpenRouter / Vercel AI Gateway form — the `anthropic/` namespace is stripped and the dotted version hyphenated, so `anthropic/claude-opus-4.8` prices as `claude-opus-4-8`, while a floating alias such as `~anthropic/claude-sonnet-latest` names no version and stays unpriceable.
-
-Rates are matched most-specific-first for one upstream: an override matching the upstream model id, then one matching the client model id, then one naming the same built-in by a different id (a dated snapshot, a Bedrock id), then the built-in list price of the upstream model (never of the client model, so a built-in client id remapped to a non-Anthropic upstream model is not billed at Anthropic rates), then nothing — an unpriceable request. Server-side web search is priced per request (`$0.01`), so only the multiplier applies. All amounts are USD **estimates** computed from reported token counts against published list prices; they will not reconcile to the cent with a provider invoice.
+estimate from its size, which usually bills too little. The charge goes to the caller whose
+turn was judged, also when a passthrough route serves the turn. Only a `2xx` reply is
+billed. A row for a decision model warns when no router asks that model, or when `model`
+matches neither id.
 
 ### `[server.spend.enforcement]` (optional)
 
@@ -1636,7 +1636,7 @@ model = "inception/mercury-decide:free"
 | Key | Required | Meaning |
 | :-- | :-- | :-- |
 | `endpoint` | ✅ | Full URL of the service's decision route. `https`, or `http` on a loopback host, without userinfo |
-| `api_key_env` | ✅ | Environment variable that holds the service's key. Read on each call and sent as `Authorization: Bearer` |
+| `api_key_env` | ✅ | Environment variable that holds the service's key. Read on each call and sent as `Authorization: Bearer`. The name must not contain `=` |
 | `model` | ✅ | Model name sent to the service |
 
 A judge writes `<name>`, with or without the `[1m]` hint. The name itself must not be

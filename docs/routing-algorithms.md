@@ -1810,7 +1810,7 @@ cutoff = 0.92
 | Cutoff | Capable when the `apply_cutoff_to` probability is strictly above `cutoff`: default `0.6` on `capability` (libsy's) and `0.92` on `composite` (set by shunt, as Switchyard's composite route does) |
 | Other `decision` keys | `instructions`, `choices` (`{ id, description }`), `apply_cutoff_to`; the defaults are libsy's `capable` and `efficient` question |
 | Chat-judge keys | `base_threshold`, `threshold_step`, `unmatched_steps`, `prompt`, and `max_output_tokens` are load errors. `decision` beside a chat-model judge is too |
-| Judged input | The opening task and the last `recent_turn_window` turns, `10` by default, with tool calls, tool results, and images. A composite always uses `10` and omits inline system and developer messages |
+| Judged input | The opening task and the last `recent_turn_window` turns, `10` by default, with tool calls, tool results, and images. A composite always uses `10`. The window starts earlier when needed to keep a tool call with its result. Inline `system` messages count as turns and are sent; the top-level system prompt is not |
 | Images | `judge_max_images` applies on `capability`. A composite has no limit |
 | Admission | Counts as a judge that injects a gateway credential |
 | Failure | The fallback of a chat-model judge on the same entry. One attempt, no redirects, under `judge_timeout_ms`, `judge_max_response_bytes`, and `max_judge_calls` |

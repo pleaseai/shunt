@@ -159,6 +159,10 @@ impl Config {
                     });
                 }
             }
+            // The value is left out of the error: it may be a pasted `NAME=key`.
+            if decision.api_key_env.contains(['=', '\0']) {
+                return Err(ConfigError::InvalidDecisionModelKeyEnv { name: name.clone() });
+            }
             // The URL is left out of the error: it may carry a credential.
             let safe = reqwest::Url::parse(&decision.endpoint).is_ok_and(|url| {
                 url_uses_safe_transport(&url)
