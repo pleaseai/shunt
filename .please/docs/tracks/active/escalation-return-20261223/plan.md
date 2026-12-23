@@ -101,9 +101,9 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ### Automated Tests
 
-- [ ] `cargo fmt --all --check`
-- [ ] `cargo clippy --all-targets --all-features -- -D warnings`
-- [ ] `cargo test --all-features --workspace`
+- [x] `cargo fmt --all --check`
+- [x] `cargo clippy --all-targets --all-features -- -D warnings`
+- [ ] `cargo test --all-features --workspace` — local run: 5034 passed, 1 failed on the machine's network behavior (see Surprises); CI decides
 
 ### Observable Outcomes
 
@@ -138,3 +138,6 @@ The spec's Out of Scope list applies. Considered and not built:
 - 2026-12-23: The user chose no option to fail the request on a judge failure.
 
 ## Surprises & Discoveries
+
+- 2026-12-23: `refused_port_is_deterministically_refused` (`tests/responses_chain_stream.rs`, unchanged by this track) fails on the development Mac. A connection to a bound, non-listening loopback port times out there instead of being refused; a standalone Python probe shows the same, 5 of 5.
+- 2026-12-23: Seven deliberate faults in the return-policy code were each caught by at least one test.
