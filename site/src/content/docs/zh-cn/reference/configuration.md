@@ -849,7 +849,7 @@ policy = { type = "target_selector", selector = "/target" }
 #### `mode = "escalation"`
 
 `llm_classifier` 的第三种模式让每个会话先从 `weak_target` 开始,扣住每一轮,并让裁判对
-**已完成**的回合作出裁决。针对同一类失败连续 `confirmations` 次升档判定之后,会话被锁定,由
+**已完成**的回合作出裁决。连续 `confirmations` 次升档判定,且每次都针对同一类失败给出新证据之后,会话被锁定,由
 `strong_target` 提供这一轮以及之后的每一轮。见[升级路由指南](/zh-cn/guides/escalation/)。
 
 ```toml
@@ -929,7 +929,7 @@ confidence_threshold = 0.5
 | `stage.confidence_threshold` | ✅ 必填 | 一个决定性信号需要的佐证程度,取值范围 `(0.0, 1.0]` |
 | `stage.recent_turn_window` | `3` | 计算信号时回看的 tool result 数量。至少为 `1` |
 | `stage.capable_hold_turns` | `0` | 信号切换档位之后保持该档位的轮数,对两个方向都生效:向上切换后路由来源报告为 `capable_hold`,向下切换后为 `efficient_hold`。在 `classify_trigger = "user_turn"` 下,新的用户回合会解除保持。shunt 的默认是 `0`,上游是 `2` |
-| `stage.tool_semantics` | — | 与 [`[models.router.tool_semantics]`](#modelsroutertool_semantics可选) 相同的四张列表,规则也相同 |
+| `stage.tool_semantics` | — | 与 [`[models.router.tool_semantics]`](#modelsroutertool_semantics可选) 相同的四张列表,规则也相同;`bash`、`exec` 等 libsy 内置名称也会被拒绝 |
 
 六个[每次调用的上限](#每次调用的上限)放在 `[models.router]` 上,而不是放进两张子表里。
 裁判够不到的回合回落到 `stage.efficient_target`,这也是没有请求体的那些接口所报告的值。

@@ -87,8 +87,9 @@ What upstream's versions changed for this subsystem:
   `−0.87`. At the default `confidence_threshold = 0.5` that decides `efficient`,
   where before 0.5.0 it fell open to the picker, so a `capable_first` session
   that is writing cleanly now moves off the capable tier. The default
-  `deescalate_threshold = 0.75` is reached once about half of the window's tool
-  results are writes or edits, after `min_dwell_turns`.
+  `deescalate_threshold = 0.75` is reached once about half of the window's reads,
+  plans, writes, and edits are writes or edits, after `min_dwell_turns`. Tools of
+  any other kind, `Bash` included, are not counted.
 
 ## 3. Signal extraction
 

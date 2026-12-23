@@ -887,8 +887,8 @@ id이고, 판정 모델은 **passthrough** 라우트로 해석되면 안 됩니�
 #### `mode = "escalation"`
 
 `llm_classifier`의 세 번째 모드는 각 세션을 `weak_target`에서 시작하고, 턴마다 붙잡아 둔
-뒤 판정 모델이 **완성된** 턴을 판정하게 합니다. 같은 종류의 실패로 상향 전환 판정이 `confirmations`번 연속되면
-세션이 고정(latch)되고, 그 턴과 이후의 모든 턴은 `strong_target`이 제공합니다.
+뒤 판정 모델이 **완성된** 턴을 판정하게 합니다. 같은 종류의 실패에 대한 새 증거를 대는
+상향 전환 판정이 `confirmations`번 연속되면 세션이 고정(latch)되고, 그 턴과 이후의 모든 턴은 `strong_target`이 제공합니다.
 [에스컬레이션 가이드](/ko/guides/escalation/)를 보세요.
 
 ```toml
@@ -971,7 +971,7 @@ confidence_threshold = 0.5
 | `stage.confidence_threshold` | ✅ 필수 | 결정적인 신호에 필요한 보강 정도. `(0.0, 1.0]` 범위 |
 | `stage.recent_turn_window` | `3` | 신호를 계산할 때 보는 최근 tool result 수. 최소 `1` |
 | `stage.capable_hold_turns` | `0` | 신호가 티어를 바꾼 뒤 그 티어를 유지하는 턴 수. 양방향으로 적용되며, 위로 바뀐 뒤에는 라우트 소스 `capable_hold`, 아래로 바뀐 뒤에는 `efficient_hold`로 보고됩니다. `classify_trigger = "user_turn"`에서는 새 사용자 턴이 유지를 해제합니다. shunt 기본값은 `0`, 업스트림은 `2`입니다 |
-| `stage.tool_semantics` | — | [`[models.router.tool_semantics]`](#modelsroutertool_semantics-선택)과 같은 네 목록이며 규칙도 같습니다 |
+| `stage.tool_semantics` | — | [`[models.router.tool_semantics]`](#modelsroutertool_semantics-선택)과 같은 네 목록이며 규칙도 같습니다. `bash`, `exec`처럼 libsy에 내장된 이름도 거부합니다 |
 
 여섯 개 [호출당 한도](#호출당-한도)는 두 하위 테이블이 아니라 `[models.router]`에
 놓습니다. classifier가 닿지 못한 턴은 `stage.efficient_target`으로 fall-open하며, 이는

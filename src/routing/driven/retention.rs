@@ -109,9 +109,9 @@ pub(super) enum Policy {
     CompositeTier,
     /// A `mode = "escalation"` router's latch onto `strong`.
     ///
-    /// libsy keeps the latch in `FallThrough` session state keyed by the
-    /// session id alone, so a session's parent and every child share it, and
-    /// drops it after [`LATCH_IDLE_TTL`] idle. A completed escalation drive
+    /// libsy keeps the latch in `FallThrough` session state, which
+    /// `drive_gated` keys by the session id alone, so a session's parent and
+    /// every child share it, and drops it after [`LATCH_IDLE_TTL`] idle. A completed escalation drive
     /// that served the latch or confirmed an escalation sets it; any other
     /// completed outcome — the weak tier served, a fail-open, a fallback, an
     /// evidence string this build does not know — clears it.

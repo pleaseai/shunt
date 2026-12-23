@@ -1065,8 +1065,8 @@ one-hop rule as the stage router's, and a judge must not resolve to a
 
 The third `llm_classifier` mode starts each session on `weak_target`, holds each
 turn, and has a judge rule on the **completed** turn. After `confirmations`
-consecutive escalate verdicts on the same kind of failure the session latches, and `strong_target` serves
-that turn and every later one. See the [Escalation guide](/guides/escalation/).
+consecutive escalate verdicts, each citing new evidence of the same kind of
+failure, the session latches, and `strong_target` serves that turn and every later one. See the [Escalation guide](/guides/escalation/).
 
 ```toml
 [[models]]
@@ -1149,7 +1149,7 @@ confidence_threshold = 0.5
 | `stage.confidence_threshold` | ✅ required | Corroboration a decisive signal needs, in `(0.0, 1.0]` |
 | `stage.recent_turn_window` | `3` | Trailing tool results the signals are computed over. Must be at least `1` |
 | `stage.capable_hold_turns` | `0` | Turns a tier is held after the signals switch to it, in either direction: route source `capable_hold` after an upward switch, `efficient_hold` after a downward one. Under `classify_trigger = "user_turn"` a new user turn clears the hold. shunt's default is `0`, upstream's is `2` |
-| `stage.tool_semantics` | — | The same four lists as [`[models.router.tool_semantics]`](#modelsroutertool_semantics-optional), under the same rules |
+| `stage.tool_semantics` | — | The same four lists as [`[models.router.tool_semantics]`](#modelsroutertool_semantics-optional), under the same rules; names libsy has built in, such as `bash` and `exec`, are also refused |
 
 The six [per-call bounds](#per-call-bounds) go on `[models.router]`, not inside
 either sub-table. A turn the classifier cannot reach falls open to

@@ -122,8 +122,9 @@ pub(crate) async fn drive_gated(
     // Scoped as `super::drive` scopes it, so an agent-id-less delegated turn
     // has a budget of its own rather than its parent's (issue #649).
     let key = JudgeBudget::key_for(&RouterContext::from_headers(headers));
-    if kind == GatedKind::Advisor {
-        scope_sessionless_advisor(&mut metadata);
+    match kind {
+        GatedKind::Advisor => scope_sessionless_advisor(&mut metadata),
+        GatedKind::Escalation => share_latch_with_children(&mut metadata),
     }
     // No pre-drive `budget.used() >= max` check, by the rule every lane
     // follows (issue #648): the budget is charged per judge call at dispatch,
@@ -257,6 +258,15 @@ fn scope_sessionless_advisor(metadata: &mut switchyard_protocol::Metadata) {
         metadata.session_id = Some(format!("shunt-sessionless-{}", uuid::Uuid::new_v4()));
         metadata.session_final = Some(true);
     }
+}
+
+/// Key escalation state on the session alone, so a delegated child reads and
+/// sets its parent's latch (ADR-0005 §9). libsy 0.5.0 keys session state on
+/// `(session, agent)` and keeps none for a child without an agent id; the
+/// probe record in [`super::retention`] is per session and must agree with it.
+fn share_latch_with_children(metadata: &mut switchyard_protocol::Metadata) {
+    metadata.agent_id = None;
+    metadata.is_subagent = false;
 }
 
 /// The outer guard on one gated drive: the gated call at its full duration,

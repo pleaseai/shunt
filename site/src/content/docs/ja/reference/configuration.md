@@ -873,8 +873,8 @@ policy = { type = "target_selector", selector = "/target" }
 #### `mode = "escalation"`
 
 `llm_classifier` の 3 つ目のモードは、各セッションを `weak_target` で始め、各ターンを
-留め置いて、**完成した**ターンをジャッジに判定させます。同じ種類の失敗で昇格の判定が
-`confirmations` 回続くとセッションが固定され、そのターンと以後のすべてのターンを `strong_target` が提供します。
+留め置いて、**完成した**ターンをジャッジに判定させます。同じ種類の失敗について新しい証拠を
+挙げる昇格の判定が `confirmations` 回続くとセッションが固定され、そのターンと以後のすべてのターンを `strong_target` が提供します。
 [エスカレーションガイド](/ja/guides/escalation/)を参照してください。
 
 ```toml
@@ -958,7 +958,7 @@ confidence_threshold = 0.5
 | `stage.confidence_threshold` | ✅ 必須 | 決定的なシグナルに必要な裏付けの度合い。`(0.0, 1.0]` |
 | `stage.recent_turn_window` | `3` | シグナルを計算する対象となる直近の tool result 数。最低でも `1` |
 | `stage.capable_hold_turns` | `0` | シグナルがティアを切り替えたあと、そのティアを保持するターン数。両方向に働き、上への切り替え後はルートソース `capable_hold`、下への切り替え後は `efficient_hold` として報告されます。`classify_trigger = "user_turn"` では新しいユーザーターンが保持を解除します。shunt の既定は `0`、上流は `2` です |
-| `stage.tool_semantics` | — | [`[models.router.tool_semantics]`](#modelsroutertool_semanticsオプション) と同じ 4 つのリストで、規則も同じです |
+| `stage.tool_semantics` | — | [`[models.router.tool_semantics]`](#modelsroutertool_semanticsオプション) と同じ 4 つのリストで、規則も同じです。`bash` や `exec` など libsy の組み込み名も拒否されます |
 
 6 つの[呼び出しごとの上限](#呼び出しごとの上限)は、どちらのサブテーブルでもなく
 `[models.router]` に置きます。classifier が届かなかったターンは

@@ -98,15 +98,17 @@ policy = { type = "target_selector", selector = "/target" }
 
 ## 裁判没给出答案时
 
-裁判调用以任何方式失败 —— 超时、响应过大、上游错误、`400`、无法解析的判定 —— 都算作没有
+裁判调用失败(超时、响应过大、上游错误、`400`),或答复无法解析,都算作没有
 判定,该回合改走算法自己的默认目标:`capability` 模式是 `strong_target`,`custom` 模式是
 `default_target` 分组的第一个模型。每个需要判定的回合**恰好**发出一次裁判调用,只打给第一个
 裁判候选,因此失败不会沿着 `models.judge` 逐个重试。该回合照常作答,路由来源为
 `classifier_fail_open`,客户端依旧拿到 `200`。
 
 在 `custom` 模式以及 classifier 形态的 [`[models.subagents]`](/zh-cn/guides/subagents/)
-覆盖层中,裁判调用失败或被 `max_judge_calls` 拒绝时,即使是 `new_session` 或 `user_turn`
-也不保留任何结果:该会话的下一轮会再次询问裁判。无法解析的判定则不同:裁判确实作答了,
+覆盖层中,裁判调用失败或被 `max_judge_calls` 拒绝时,即使是 `new_session`
+(`custom` 模式下还包括 `user_turn`)也不保留任何结果:该会话的下一轮会再次询问裁判。
+在 `user_turn` 下,之前的用户回合保留的目标仍然有效:失败的那一轮本身使用默认目标,而其后的工具
+续接回合会回到保留的目标。无法解析的判定则不同:裁判确实作答了,
 所以默认目标会像其他决定一样被保留。
 
 ## 探测无需裁判即可解析

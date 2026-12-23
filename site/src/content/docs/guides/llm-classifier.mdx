@@ -111,9 +111,9 @@ overlay behaves the same way.
 
 ## When the judge does not answer
 
-A judge call that fails in any way — a timeout, an oversized reply, an upstream
-error, a `400`, an unparseable verdict — produces no verdict, and the turn goes to
-the algorithm's own default: `strong_target` in `capability` mode,
+A judge call that fails — a timeout, an oversized reply, an upstream error, a
+`400` — produces no verdict, and neither does an answer that cannot be parsed.
+Either way the turn goes to the algorithm's own default: `strong_target` in `capability` mode,
 `default_target`'s first model in `custom` mode. Exactly **one** judge call is
 made per consulted turn, against the first judge candidate, so a failure is not
 retried down `models.judge`: the turn is answered, the route source is
@@ -121,8 +121,10 @@ retried down `models.judge`: the turn is answered, the route source is
 
 In `custom` mode, and on a classifier-form [`[models.subagents]`](/guides/subagents/)
 overlay, a judge call that failed or was refused by `max_judge_calls` leaves nothing
-retained, even under `new_session` or `user_turn`: the session's next turn asks the
-judge again. An unparseable verdict is different. The judge did answer, so the
+retained, even under `new_session` (or, in `custom` mode, `user_turn`): the session's
+next turn asks the judge again. Under `user_turn`, a target retained by an earlier
+user turn stays in place, so the failed turn itself gets the default while its tool
+continuations go back to that target. An unparseable verdict is different. The judge did answer, so the
 default is retained like any other decision.
 
 ## Probes resolve without a judge

@@ -44,7 +44,8 @@ stage 테이블은 **`picker`를 받지 않습니다** — 그 티어는 classif
 `classifier.message_hash_fallback`은 세션 id를 보내지 않는 클라이언트를 위해 첫 사용자
 메시지를 해시해 티어를 유지합니다. `stage.tool_semantics`는 스테이지 라우터의
 [`[models.router.tool_semantics]`](/ko/guides/stage-router/#도구-어휘)와 같은 네 목록을
-받으며 규칙도 같습니다. `stage.capable_hold_turns`는 신호가 티어를 바꾼 뒤 그 티어를 해당
+받으며 규칙도 같습니다. 여기에 규칙이 하나 더 있어, libsy가 자체 내장한 이름(`bash`, `exec`,
+`find`, `ls`, `powershell`, `todo_list` 등)도 시작할 때 거부합니다. `stage.capable_hold_turns`는 신호가 티어를 바꾼 뒤 그 티어를 해당
 턴 수만큼 유지합니다. 스테이지 라우터의 같은 이름 키와 달리 양방향으로 적용됩니다. 위로
 바뀌면 강한 티어를(`capable_hold`), 아래로 바뀌면 효율 티어를(`efficient_hold`) 유지합니다.
 `user_turn`에서는 새 사용자 턴이 유지를 해제합니다. 여섯 개 [호출당 한도](/ko/reference/configuration/#호출당-한도)는
@@ -57,6 +58,10 @@ classifier가 닿지 못한 턴은 `stage.efficient_target`으로 fall-open하�
 턴은 세션이 마지막으로 보존한 티어가 있으면 그 티어를 유지하고, 없으면 picker의 기본
 티어로 갑니다. 그래서 사용자 턴과 그 뒤의 도구 후속 턴 사이에서 티어가 바뀌지 않습니다.
 판정 호출이 필요 없는 턴은 거부되지 않습니다.
+
+`new_session`에서는 첫 턴이 세션의 유일한 판정입니다. 그 호출이 실패하거나 거부되면 세션은
+효율 티어를 보존하고 판정 모델에 다시 묻지 않습니다. 신호는 여전히 개별 턴의 티어를 바꿀 수
+있습니다.
 
 `count_tokens` 프로브는 신호를 채점하지 않고 판정 호출도 하지 않습니다. 세션이 보존한
 티어가 있으면 그 티어로, 없으면 `stage.efficient_target`으로 응답합니다.

@@ -27,6 +27,9 @@ mod harness;
 #[path = "buffer_replay/advisor.rs"]
 mod advisor;
 
+#[path = "buffer_replay/confirmation.rs"]
+mod confirmation;
+
 #[path = "buffer_replay/transport.rs"]
 mod transport;
 

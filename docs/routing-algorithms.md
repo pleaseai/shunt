@@ -84,8 +84,11 @@ Everything here is a decision libsy makes that shunt hosts unchanged.
 | Composite reads signals from the current user turn only, and stops counting retrieval output as errors | A composite entry can decide a turn differently from before. `stage_router` uses shunt's own extractor and is unchanged |
 | The escalation verdict gained required `category` and `new_evidence` fields, and the streak counts only same-category verdicts with new evidence | Sessions latch less readily. An operator `prompt` that asks for the old two fields yields no verdict (§8) |
 | An escalation judge call that failed or was refused ends the run with an error | No visible change: `drive_gated` still replays the retained weak turn as `classifier_fail_open` (ADR-0005 §3), which libsy did itself before |
-| A custom classifier's failed judge call ends the run with an error | shunt serves the same default target as before, but nothing is retained, so the next turn asks again (§7) |
-| `prefill_router` stops at the previous exchange when the newest user message has no text | An image-only turn goes to the default target instead of being scored on an older prompt |
+| A custom classifier's failed judge call ends the run with an error | shunt serves the same default target as before, but the failed call retains nothing, so the next turn asks again unless an earlier user turn left a target (§7) |
+| `prefill_router` stops at the previous exchange when the newest user message has no text | An image-only turn is no longer scored on an older prompt: it replays the session's retained target, or goes to the default target when there is none |
+| Session state is keyed on `(session, agent)` instead of the session alone | None: `drive_gated` drops the agent from escalation's metadata, so a session's children still share its latch (ADR-0005 §9) |
+| Composite under `new_session` retains the efficient tier when its one judge call fails | A failed or refused opening judgment now holds for the session. Before, the next turn asked again |
+| `ToolSemantics` treats `find`, `ls`, `todo_list`, `exec`, and `powershell` as built-in names | A composite entry that lists one of them in `stage.tool_semantics` is refused at startup. `stage_router` uses shunt's own table and still accepts them |
 
 ### What the git pin changed (PR 0)
 
@@ -1030,7 +1033,9 @@ one all arrive at the same place. In custom mode, since 0.5.0, only a reply that
 arrived and could not be read does. A call that failed ends libsy's run with an
 error, and `drive` serves the entry's fail-open target, which is that same
 default, with the same `classifier_fail_open` label. libsy never completed the
-turn, so it retains nothing and the session's next turn asks the judge again.
+turn, so the failed call retains nothing and the session's next turn asks the
+judge again. Under `user_turn` an assignment from an earlier user turn is left in
+place, so the failed turn's own tool continuations replay that target instead.
 The policy then falls back to the configured default category — `strong_target`
 in capability mode (libsy's capability default is `Capable`), the first model of
 the `default_target` group in custom mode, `stage.efficient_target` on a

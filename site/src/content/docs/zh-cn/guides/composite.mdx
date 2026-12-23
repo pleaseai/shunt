@@ -42,7 +42,8 @@ stage 表**不接受 `picker`** —— 那个档位由 classifier 提供 —— 
 `classifier.message_hash_fallback` 为不发送会话 id 的客户端改用第一条用户消息的哈希来保留
 档位。`stage.tool_semantics` 接受与阶段路由器的
 [`[models.router.tool_semantics]`](/zh-cn/guides/stage-router/#工具词汇) 相同的四张列表,
-规则也相同。`stage.capable_hold_turns` 在信号切换档位之后,把新档位保持这么多回合。与阶段
+规则也相同,另外多一条:libsy 自己的内置名称(包括 `bash`、`exec`、`find`、`ls`、
+`powershell` 和 `todo_list`)也会在启动时被拒绝。`stage.capable_hold_turns` 在信号切换档位之后,把新档位保持这么多回合。与阶段
 路由器的同名键不同,它对两个方向都生效:向上切换保持强力档位(`capable_hold`),向下切换保持
 高效档位(`efficient_hold`)。在 `user_turn` 下,新的用户回合会解除保持。六个[每次调用的上限](/zh-cn/reference/configuration/#每次调用的上限)放在
 `[models.router]` 上,而不是放进两张子表里。
@@ -53,6 +54,9 @@ stage 表**不接受 `picker`** —— 那个档位由 classifier 提供 —— 
 所报告的值。裁判调用被 `max_judge_calls` 拒绝的回合,如果会话有上一次保留的档位就保持该
 档位,否则取 picker 的默认档位,因此档位不会在用户回合与其后的工具续接回合之间变动。不需要
 裁判调用的回合不会被拒绝。
+
+在 `new_session` 下,第一个回合是该会话唯一的一次裁决。如果这次调用失败或被拒绝,会话会保留高效
+档位,不再询问裁判;信号仍然可以改变单个回合的档位。
 
 `count_tokens` 探测不给信号打分,也不调用裁判:会话有保留的档位就由该档位作答,否则由
 `stage.efficient_target` 作答。
