@@ -26,12 +26,13 @@
 //! `fail_open = false` fails the turn on either — and nothing when no judge
 //! call was asked for.
 
+mod deadline;
 mod evidence;
 
 use std::future::ready;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
@@ -40,12 +41,12 @@ use switchyard_libsy::{drive as libsy_drive, LibsyError, RoutingOutcome};
 use switchyard_protocol::{LlmRequest, Request};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
+use deadline::gated_deadline;
 use evidence::{latch_step, read_evidence, FirstCall, JudgeReading};
 
 use super::drive::{reserve, DriveNotes};
 use super::retention::LatchStep;
 use super::{budget::JudgeBudget, DrivenEntry, GatedKind};
-use crate::config::CallBounds;
 use crate::error::ShuntError;
 use crate::routing::context::{libsy_metadata, RouterContext};
 use crate::routing::outcome::RouteSource;
@@ -299,16 +300,6 @@ fn scope_sessionless_advisor(metadata: &mut switchyard_protocol::Metadata) {
 fn share_latch_with_children(metadata: &mut switchyard_protocol::Metadata) {
     metadata.agent_id = None;
     metadata.is_subagent = false;
-}
-
-/// The outer guard on one gated drive: the gated call at its full duration,
-/// every judge call the budget can admit at its full deadline, and a second
-/// of slack — saturating, like [`super::drive::drive_deadline`].
-pub(super) fn gated_deadline(bounds: CallBounds) -> Duration {
-    bounds
-        .gated_max_duration
-        .saturating_add(bounds.judge_timeout.saturating_mul(bounds.max_judge_calls))
-        .saturating_add(Duration::from_secs(1))
 }
 
 /// Read one successful outcome into a decision.
