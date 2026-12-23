@@ -849,7 +849,7 @@ policy = { type = "target_selector", selector = "/target" }
 #### `mode = "escalation"`
 
 `llm_classifier` 的第三种模式让每个会话先从 `weak_target` 开始,扣住每一轮,并让裁判对
-**已完成**的回合作出裁决。连续 `confirmations` 次升档判定之后,会话被锁定,由
+**已完成**的回合作出裁决。连续 `confirmations` 次升档判定,且每次都针对同一类失败给出新证据之后,会话被锁定,由
 `strong_target` 提供这一轮以及之后的每一轮。见[升级路由指南](/zh-cn/guides/escalation/)。
 
 ```toml
@@ -880,7 +880,7 @@ confirmations = 2
 | `weak_target` | ✅ 必填 | 锁定前提供的 model id。可以与 `classifier_target` 是同一个 id |
 | `prompt` | 内置提示词 | 替换内置的轨迹裁判提示词 |
 | `max_output_tokens` | `4096` | 裁判判定的补全 token 上限。至少为 `1` |
-| `escalation.confirmations` | `2` | 锁定所需的连续升档判定次数。至少为 `1`。大于 `1` 时需要会话 id:没有的话每一轮都从零开始,会话永远不会锁定 |
+| `escalation.confirmations` | `2` | 锁定所需的连续升档判定次数,每次都必须针对同一类失败给出新证据。至少为 `1`。大于 `1` 时需要会话 id:没有的话每一轮都从零开始,会话永远不会锁定 |
 | `escalation.recent_turn_window` | `28` | 给裁判看的最近消息条数。至少为 `1` |
 | `escalation.window_message_chars` | `500` | 该窗口内每条消息的字符上限。至少为 `50` |
 
@@ -928,8 +928,8 @@ confidence_threshold = 0.5
 | `stage.efficient_target` | ✅ 必填 | 高效档位 |
 | `stage.confidence_threshold` | ✅ 必填 | 一个决定性信号需要的佐证程度,取值范围 `(0.0, 1.0]` |
 | `stage.recent_turn_window` | `3` | 计算信号时回看的 tool result 数量。至少为 `1` |
-| `stage.capable_hold_turns` | `0` | 信号驱动升档之后继续保持强力档位的轮数;shunt 的默认是 `0`,上游是 `2` |
-| `stage.tool_semantics` | — | 与 [`[models.router.tool_semantics]`](#modelsroutertool_semantics可选) 相同的四张列表,规则也相同 |
+| `stage.capable_hold_turns` | `0` | 信号切换档位之后保持该档位的轮数,对两个方向都生效:向上切换后路由来源报告为 `capable_hold`,向下切换后为 `efficient_hold`。在 `classify_trigger = "user_turn"` 下,新的用户回合会解除保持。shunt 的默认是 `0`,上游是 `2` |
+| `stage.tool_semantics` | — | 与 [`[models.router.tool_semantics]`](#modelsroutertool_semantics可选) 相同的四张列表,规则也相同;`bash`、`exec` 等 libsy 内置名称也会被拒绝 |
 
 六个[每次调用的上限](#每次调用的上限)放在 `[models.router]` 上,而不是放进两张子表里。
 裁判够不到的回合回落到 `stage.efficient_target`,这也是没有请求体的那些接口所报告的值。
@@ -1129,7 +1129,7 @@ checkpoint = "/models/router.pt"
 **运维人员需要自备的东西。** 这个 feature 通过 PyO3 内嵌 Python,所以构建会链接 libpython,
 运行中的网关需要在它内嵌的解释器里能 import `torch`、`transformers`、`numpy` 和
 `accelerate`。构建时请把 `PYO3_PYTHON` 指向那个解释器(3.10 及以上,带共享 libpython),否则
-PyO3 会用 `PATH` 上找到的第一个 `python3`。此外还需要一个路由检查点:Switchyard v0.3.0 不附带
+PyO3 会用 `PATH` 上找到的第一个 `python3`。此外还需要一个路由检查点:Switchyard v0.5.0 不附带
 检查点、导出器或编码器资源,所以获取或训练一个兼容的检查点是运维人员自己的事。两者缺一,网关
 都会拒绝启动;热重载时遇到同样的问题则会拒绝这次重载,保持正在运行的配置不变:
 

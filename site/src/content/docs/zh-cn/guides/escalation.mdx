@@ -13,7 +13,8 @@ description: 让每个会话从弱目标开始,由裁判对它实际完成的工
 **已完成**的结果作出裁决:
 
 - 拒绝升档会把连续升档计数清零。
-- 升档判定则让计数加一。计数低于 `confirmations` 时,提供被扣住的弱目标回合。
+- 升档判定如果针对与上一次同类的失败给出新证据,计数加一。换成另一类失败时从一重新计数,
+  没有新证据时清零。计数低于 `confirmations` 时,提供被扣住的弱目标回合。
 - 计数达到 `confirmations` 时,会话被锁定:这一轮的弱目标回答被丢弃,改由 `strong_target`
   提供,此后该会话的每一轮都直接去 `strong_target`,既不调用裁判也不缓冲。
 
@@ -47,6 +48,12 @@ confirmations = 2
 配置。`confirmations` 大于 `1` 时需要会话 id:没有的话每一轮都从零开始,会话永远不会锁定。
 裁判看到最近 `recent_turn_window` 条消息,每条最多 `window_message_chars` 个字符。
 `weak_target` 可以与 `classifier_target` 是同一个 id。
+
+自定义 `prompt` 会替换上游的指令,但判定 schema 不变。裁判必须用四个字段作答:`escalate`;
+`category`,取 `none`、`repetition`、`false_progress`、`drift`、`desperation`、
+`capability_gap` 之一;`new_evidence`,即这一轮是否带来了之前的判定所没有的证据;以及
+`reason`。缺少任何一个字段的回复都算作没有判定。因此,为较早 shunt 版本编写、只要求
+`escalate` 和 `reason` 的提示词需要更新。
 
 六个[每次调用的上限](/zh-cn/reference/configuration/#每次调用的上限)放在 `[models.router]`
 上,其中三个 `gated_*` 上限约束的就是被扣住的弱目标回合。classifier 形态的

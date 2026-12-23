@@ -94,7 +94,9 @@ pub struct CompositeStageConfig {
     /// How many recent turns of tool results feed the scorer.
     #[serde(default = "default_recent_turn_window")]
     pub recent_turn_window: usize,
-    /// Turns the capable tier is held after an escalation. shunt's default is
+    /// Turns a tier is held after the signals switch to it. libsy keeps this
+    /// hold itself and arms it in **either** direction, so despite the name it
+    /// also holds the efficient tier after a de-escalation. shunt's default is
     /// `0` here for the same reason it is on `type = "stage_router"`.
     #[serde(default)]
     pub capable_hold_turns: u32,

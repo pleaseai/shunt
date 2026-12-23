@@ -21,17 +21,18 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use switchyard_libsy::{
-    AdvisorGate, Algorithm, ClassifierContractConfig, CompositeRouter,
-    CompositeRouterConfig as LibsyCompositeConfig, CustomClassifierConfig as LibsyCustomConfig,
-    CustomClassifierPolicy, LlmClassifierConfig, LlmTaskClassifier, PickerMode, RuntimeModels,
+    AdvisorGate, Algorithm, CapabilityJudgeConfig, ClassifierContractConfig, CompositeJudgeConfig,
+    CompositeRouter, CustomClassifierConfig as LibsyCustomConfig, CustomClassifierPolicy,
+    LlmCapabilityConfig, LlmClassifierConfig, LlmTaskClassifier, PickerMode, RuntimeModels,
     StageRouterConfig as LibsyStageConfig, TaskClassifierConfig, ToolSemantics,
 };
 use switchyard_protocol::{Category, ModelId};
 
 use crate::config::{
     AdvisorRouterConfig, CapabilityClassifierConfig, ClassifierPolicy, ClassifyTrigger,
-    CompositeRouterConfig, CustomClassifierConfig, LlmClassifierConfig as ShuntClassifierConfig,
-    RouterConfig, SubagentsClassifierConfig, ToolSemanticsConfig, DEFAULT_MAX_OUTPUT_TOKENS,
+    CompositeRouterConfig, CompositeStageConfig, CustomClassifierConfig,
+    LlmClassifierConfig as ShuntClassifierConfig, RouterConfig, SubagentsClassifierConfig,
+    ToolSemanticsConfig, DEFAULT_MAX_OUTPUT_TOKENS,
 };
 use crate::routing::driven::retention::{Policy, Retention};
 use crate::routing::driven::{budget::JudgeBudget, DrivenEntry, GatedKind};
@@ -91,6 +92,7 @@ fn build_classifier(classifier: &ShuntClassifierConfig) -> Result<LlmTaskClassif
                 }),
             config: escalation.escalation.to_libsy(),
             max_output_tokens: escalation.max_output_tokens,
+            judge_deadline_ms: None,
         },
     };
     LlmTaskClassifier::new(config).map_err(|error| error.to_string())
@@ -104,51 +106,59 @@ fn build_advisor(advisor: &AdvisorRouterConfig) -> Result<AdvisorGate, String> {
 }
 
 fn build_composite(composite: &CompositeRouterConfig) -> Result<CompositeRouter, String> {
-    let mut stage = LibsyStageConfig::new(
-        // No `picker` key: the judge supplies the fall-open tier, so the
-        // efficient-first base is what the verdict then raises.
-        PickerMode::EfficientFirst,
-        composite.stage.confidence_threshold,
-    );
-    stage.recent_window = Some(composite.stage.recent_turn_window);
-    stage.tool_semantics = tool_semantics(&composite.stage.tool_semantics);
-    stage.capable_hold_turns = composite.stage.capable_hold_turns;
-    CompositeRouter::new(LibsyCompositeConfig {
-        judge: TaskClassifierConfig {
+    let judge = TaskClassifierConfig {
+        judge: CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
             base_threshold: composite.classifier.base_threshold,
-            threshold_step: 0.0,
-            classify_trigger: composite
-                .classifier
-                .classify_trigger
-                .as_classify_trigger()
-                .to_libsy(),
-            message_hash_fallback: composite.classifier.message_hash_fallback,
-            recent_turn_window: None,
-            contract: ClassifierContractConfig::default(),
             max_output_tokens: DEFAULT_MAX_OUTPUT_TOKENS,
-        },
-        stage,
-    })
+            ..LlmCapabilityConfig::default()
+        }),
+        classify_trigger: composite
+            .classifier
+            .classify_trigger
+            .as_classify_trigger()
+            .to_libsy(),
+        message_hash_fallback: composite.classifier.message_hash_fallback,
+        ..TaskClassifierConfig::default()
+    };
+    // Upstream runs one of two independent stage profiles: the first after an
+    // efficient verdict (or none), the second after a capable one.
+    CompositeRouter::new(
+        CompositeJudgeConfig::Capability(judge),
+        composite_stage(&composite.stage, PickerMode::EfficientFirst),
+        composite_stage(&composite.stage, PickerMode::CapableFirst),
+    )
     .map_err(|error| error.to_string())
+}
+
+fn composite_stage(stage: &CompositeStageConfig, mode: PickerMode) -> LibsyStageConfig {
+    let mut profile = LibsyStageConfig::new(mode, stage.confidence_threshold);
+    profile.recent_window = Some(stage.recent_turn_window);
+    profile.tool_semantics = tool_semantics(&stage.tool_semantics);
+    profile.hold_turns = i64::from(stage.capable_hold_turns);
+    // Left unset, upstream pins the efficient tier for the rest of the turn or
+    // session once a capable verdict's profile first drops to it.
+    profile.efficient_sticky = Some(false);
+    profile
 }
 
 fn capability_config(capability: &CapabilityClassifierConfig) -> TaskClassifierConfig {
     TaskClassifierConfig {
-        base_threshold: capability.base_threshold,
-        threshold_step: capability.threshold_step,
+        judge: CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
+            base_threshold: capability.base_threshold,
+            threshold_step: capability.threshold_step,
+            contract: capability
+                .prompt
+                .as_ref()
+                .map_or_else(ClassifierContractConfig::default, |prompt| {
+                    ClassifierContractConfig::default().with_prompt(prompt.clone())
+                }),
+            max_output_tokens: capability.max_output_tokens,
+            ..LlmCapabilityConfig::default()
+        }),
         classify_trigger: capability.classify_trigger.to_libsy(),
         message_hash_fallback: capability.message_hash_fallback,
         recent_turn_window: capability.recent_turn_window,
-        // `response_format_type` is private upstream and only reachable through
-        // `Default`, which is `JsonSchema` — the mode the live capture was
-        // taken against.
-        contract: capability
-            .prompt
-            .as_ref()
-            .map_or_else(ClassifierContractConfig::default, |prompt| {
-                ClassifierContractConfig::default().with_prompt(prompt.clone())
-            }),
-        max_output_tokens: capability.max_output_tokens,
+        ..TaskClassifierConfig::default()
     }
 }
 

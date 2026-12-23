@@ -887,8 +887,8 @@ id이고, 판정 모델은 **passthrough** 라우트로 해석되면 안 됩니�
 #### `mode = "escalation"`
 
 `llm_classifier`의 세 번째 모드는 각 세션을 `weak_target`에서 시작하고, 턴마다 붙잡아 둔
-뒤 판정 모델이 **완성된** 턴을 판정하게 합니다. 상향 전환 판정이 `confirmations`번 연속되면
-세션이 고정(latch)되고, 그 턴과 이후의 모든 턴은 `strong_target`이 제공합니다.
+뒤 판정 모델이 **완성된** 턴을 판정하게 합니다. 같은 종류의 실패에 대한 새 증거를 대는
+상향 전환 판정이 `confirmations`번 연속되면 세션이 고정(latch)되고, 그 턴과 이후의 모든 턴은 `strong_target`이 제공합니다.
 [에스컬레이션 가이드](/ko/guides/escalation/)를 보세요.
 
 ```toml
@@ -919,7 +919,7 @@ confirmations = 2
 | `weak_target` | ✅ 필수 | 고정 전에 제공하는 model id. `classifier_target`과 같은 id여도 됩니다 |
 | `prompt` | 패키지 프롬프트 | 패키지 궤적 판정 프롬프트를 대체합니다 |
 | `max_output_tokens` | `4096` | 판정 응답의 완성 토큰 상한. 최소 `1` |
-| `escalation.confirmations` | `2` | 고정에 필요한 연속 상향 전환 판정 수. 최소 `1`. `1`보다 크면 세션 id가 필요합니다. 없으면 매 턴이 0에서 시작해 세션이 끝내 고정되지 않습니다 |
+| `escalation.confirmations` | `2` | 고정에 필요한 연속 상향 전환 판정 수. 각 판정은 같은 종류의 실패에 대한 새 증거를 대야 합니다. 최소 `1`. `1`보다 크면 세션 id가 필요합니다. 없으면 매 턴이 0에서 시작해 세션이 끝내 고정되지 않습니다 |
 | `escalation.recent_turn_window` | `28` | 판정 모델에게 보여 주는 최근 메시지 수. 최소 `1` |
 | `escalation.window_message_chars` | `500` | 그 창 안의 메시지당 문자 수 상한. 최소 `50` |
 
@@ -970,8 +970,8 @@ confidence_threshold = 0.5
 | `stage.efficient_target` | ✅ 필수 | 효율 티어 |
 | `stage.confidence_threshold` | ✅ 필수 | 결정적인 신호에 필요한 보강 정도. `(0.0, 1.0]` 범위 |
 | `stage.recent_turn_window` | `3` | 신호를 계산할 때 보는 최근 tool result 수. 최소 `1` |
-| `stage.capable_hold_turns` | `0` | 신호에 따른 상향 전환 뒤 강한 티어를 붙잡아 두는 턴 수. shunt 기본값은 `0`, 업스트림은 `2`입니다 |
-| `stage.tool_semantics` | — | [`[models.router.tool_semantics]`](#modelsroutertool_semantics-선택)과 같은 네 목록이며 규칙도 같습니다 |
+| `stage.capable_hold_turns` | `0` | 신호가 티어를 바꾼 뒤 그 티어를 유지하는 턴 수. 양방향으로 적용되며, 위로 바뀐 뒤에는 라우트 소스 `capable_hold`, 아래로 바뀐 뒤에는 `efficient_hold`로 보고됩니다. `classify_trigger = "user_turn"`에서는 새 사용자 턴이 유지를 해제합니다. shunt 기본값은 `0`, 업스트림은 `2`입니다 |
+| `stage.tool_semantics` | — | [`[models.router.tool_semantics]`](#modelsroutertool_semantics-선택)과 같은 네 목록이며 규칙도 같습니다. `bash`, `exec`처럼 libsy에 내장된 이름도 거부합니다 |
 
 여섯 개 [호출당 한도](#호출당-한도)는 두 하위 테이블이 아니라 `[models.router]`에
 놓습니다. classifier가 닿지 못한 턴은 `stage.efficient_target`으로 fall-open하며, 이는
@@ -1184,7 +1184,7 @@ libpython을 링크하고, 실행 중인 게이트웨이는 임베드한 인터�
 `transformers`, `numpy`, `accelerate`를 import할 수 있어야 합니다. 빌드할 때
 `PYO3_PYTHON`을 그 인터프리터(3.10 이상, 공유 libpython 포함)로 지정하세요. 지정하지 않으면
 PyO3가 `PATH`에서 처음 찾은 `python3`를 씁니다. 라우터 체크포인트도 필요합니다. Switchyard
-v0.3.0은 체크포인트도, 익스포터도, 인코더 애셋도 제공하지 않으므로 호환되는 체크포인트를
+v0.5.0은 체크포인트도, 익스포터도, 인코더 애셋도 제공하지 않으므로 호환되는 체크포인트를
 구하거나 학습시키는 일은 운영자의 몫입니다. 둘 중 하나라도 없으면 게이트웨이는 기동을
 거부하고, 핫 리로드에서 같은 문제를 만나면 리로드를 거부해 돌아가던 설정을 그대로 둡니다.
 

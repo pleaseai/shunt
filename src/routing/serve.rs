@@ -29,10 +29,11 @@ pub(crate) mod bounds;
 pub(crate) mod gated;
 mod overflow;
 
+use std::future::ready;
 use std::sync::Mutex;
 
 use axum::http::{HeaderMap, Uri};
-use switchyard_libsy::{CallModel, LibsyError};
+use switchyard_libsy::{Call, CallModel, LibsyError};
 use switchyard_protocol::{LlmClientError, LlmResponse, ModelId, Response};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
@@ -132,13 +133,23 @@ impl<'a> AdmittedContext<'a> {
     }
 }
 
+pub(crate) fn model_call(call: Call) -> switchyard_libsy::Result<CallModel> {
+    match call {
+        Call::Model(call) => Ok(*call),
+        Call::Decision(_) => Err(LibsyError::AlgorithmError {
+            message: "shunt serves no decision-service calls".to_string(),
+        }),
+    }
+}
+
 /// Serve one `Step::CallModel` from libsy's driven lane.
 ///
-/// Always fulfils the promise — with the verdict on success and with the typed
-/// failure otherwise — because an unfulfilled promise leaves the algorithm
-/// blocked until the whole run is dropped. Returns `Err` only when `respond`
-/// itself fails, which is `drive`'s documented signal for an infrastructure
-/// fault rather than a failed model call.
+/// Always answers the call — with the verdict on success and with the typed
+/// failure otherwise. What a failure then does is the algorithm's choice,
+/// stated on `CallModel::recover_errors`: recovered, it reaches the algorithm's
+/// own fallback; not recovered (a custom classifier's judge), `respond` returns
+/// it here and `drive` ends with it, and the caller serves the entry's
+/// fail-open target.
 pub(crate) async fn judge_call(
     state: AppState,
     admitted: &AdmittedContext<'_>,
@@ -147,10 +158,10 @@ pub(crate) async fn judge_call(
     failure: &Mutex<Option<JudgeFailure>>,
 ) -> switchyard_libsy::Result<()> {
     let Some(target) = call.models.first().cloned() else {
-        return call.respond(Err(LibsyError::NoTargets));
+        return call.respond(ready(Err(LibsyError::NoTargets))).await;
     };
     let result = dispatch(&state, admitted, &call, &target, bounds, failure).await;
-    call.respond(result)
+    call.respond(ready(result)).await
 }
 
 /// Everything between the promise and its answer, so `judge_call` above is
@@ -243,6 +254,7 @@ async fn dispatch(
                         LlmClientError::UpstreamHttp {
                             status: error.status(),
                             body: error.message().to_string(),
+                            headers: Box::default(),
                         },
                     ),
                 })
@@ -310,6 +322,7 @@ async fn dispatch(
                 LlmClientError::UpstreamHttp {
                     status,
                     body: String::from_utf8_lossy(&bytes).into_owned(),
+                    headers: Box::default(),
                 },
             ));
         }

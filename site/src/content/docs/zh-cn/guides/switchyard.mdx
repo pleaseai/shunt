@@ -11,7 +11,7 @@ shunt 的[阶段路由器](/zh-cn/guides/stage-router/)并没有自造评分逻�
 测的是什么,以及这个依赖的代价。每种算法如何判定一个回合,放在该算法自己的页面上 —— 从
 [路由概览](/zh-cn/guides/routing/)开始。
 
-[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/3ddea9d30174ad835cf505a93617ba251c8eb8dd/crates/libsy
+[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/v0.5.0/crates/libsy
 [sy]: https://github.com/NVIDIA-NeMo/Switchyard
 
 ## shunt 引入了什么
@@ -22,7 +22,7 @@ LLM 裁判分类器、升级路由、子代理路由。shunt 本身就是网关,
 
 | Switchyard 组件 | 在 shunt 中 |
 | :-- | :-- |
-| `switchyard-libsy` 阶段评分器 | **使用** —— 固定在上游 `main` 的一个经过审阅的修订 |
+| `switchyard-libsy` 阶段评分器 | **使用** —— 精确固定在 `0.5.0` |
 | `switchyard-protocol` | 作为 libsy 自身的依赖引入;shunt 不构造 `Request` |
 | `switchyard-translation` | **仅用于路由边界** —— 裁判请求及其回复上的中立 ⇄ Anthropic 转换。Anthropic → Responses 的线上转换仍由 shunt 自己的 `src/model/responses_request.rs` 负责 |
 | `switchyard-server` | **不使用** —— shunt 自己就是服务器 |
@@ -36,13 +36,11 @@ LLM 裁判分类器、升级路由、子代理路由。shunt 本身就是网关,
 `ToolSignals` 结构体并调用 `pick_tier`;该结构体的每个字段都是 `pub`,中间不需要
 任何翻译层。
 
-这个依赖不是 crates.io 上的发布版,而是钉在上游 `main` 某个**不可变修订上的 git
-pin**,只写 `rev`、不写 `branch` —— 与 shunt 的两个 `tungstenite` pin 形式相同。
-因此升级它是一次经过审阅的 diff,而不是一次无关的 `cargo update` 能顺手做掉的事。
-`0.2.0` 是唯一的已发布版本,而 `main` 已经与它分叉:阶段评分之外的算法 —— advisor
-gate、composite 路由、子代理路由、tool semantics、handoff note —— 只存在于 `main`。
-核对 API 时请读 cargo 解析出的那份 checkout,既不是 registry 源码,也不是会移动的
-GitHub 默认分支。
+这个依赖是对 crates.io 发布版的**精确版本固定** `=0.5.0`,shunt 使用的其他 Switchyard crate
+也是同一版本。上游在次版本之间也会改动 API 和路由判定,因此升级它是一次经过审阅的 diff,
+而不是一次无关的 `cargo update` 能顺手做掉的事。在 0.5.0 之前,这里是钉在上游 `main` 上的
+git pin,因为当时的发布版只导出阶段评分器。核对 API 时请读 cargo 解析出的 registry 源码或
+`v0.5.0` 标签,而不是会移动的 GitHub 默认分支。
 
 ### 学习型 prefill 路由器
 
@@ -169,10 +167,13 @@ Switchyard 是 provider 中立的,不必为一次层级切换定价。shunt 是 
 `async-stream` 和 `async-stream-impl`。`switchyard-protocol` 作为 libsy 自身的依赖,
 本来就已经在依赖树里。
 
+升级到 `0.5.0` 让锁文件多出 **54** 条(495 → 549),其中大部分来自 libsy 新依赖的两个上游
+crate:`switchyard-costs` 和 `switchyard-observability`。上面的二进制检查没有针对这个版本重做。
+
 ## 署名
 
 `switchyard-libsy` 采用 Apache-2.0 许可,© NVIDIA Corporation。shunt 未加修改地使用
 其阶段评分器。shunt 这一侧的设计记录 —— 包括每一项被拒绝的能力及其理由 —— 是
 [ADR-0004](https://github.com/pleaseai/shunt/blob/main/.please/docs/decisions/0004-content-aware-stage-router.md);
-而选择固定上游 `main` 而非发布版的决定,记录在
+而托管上游其余算法的决定,记录在
 [ADR-0005](https://github.com/pleaseai/shunt/blob/main/.please/docs/decisions/0005-routing-algorithm-extensions.md)。

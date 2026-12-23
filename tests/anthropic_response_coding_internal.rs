@@ -106,7 +106,7 @@ async fn gated_capture_recognizes_compressed_terminal_frames() {
         .mount(&efficient)
         .await;
         messages_mock(
-            judge_text(r#"{"escalate":false,"reason":"progressing"}"#),
+            judge_text(r#"{"escalate":false,"category":"none","new_evidence":false,"reason":"progressing"}"#),
             1,
         )
         .mount(&judge)

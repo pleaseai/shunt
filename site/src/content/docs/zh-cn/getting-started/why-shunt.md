@@ -30,7 +30,7 @@ shunt 只是遵从它收到的 model id —— 没有脆弱的按 agent 系统�
 
 ## 基于 NVIDIA Switchyard 的路由
 
-阶段路由器和基于评判模型的路由器并不是 shunt 自己发明的启发式规则。它们以 NVIDIA [Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) 项目的路由库 [`switchyard-libsy`](https://github.com/NVIDIA-NeMo/Switchyard/tree/3ddea9d30174ad835cf505a93617ba251c8eb8dd/crates/libsy) 为基础。Switchyard 的目标是把“每一次 LLM 调用路由到仍能完成任务的最便宜模型”。这带来以下好处:
+阶段路由器和基于评判模型的路由器并不是 shunt 自己发明的启发式规则。它们以 NVIDIA [Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) 项目的路由库 [`switchyard-libsy`](https://github.com/NVIDIA-NeMo/Switchyard/tree/v0.5.0/crates/libsy) 为基础。Switchyard 的目标是把“每一次 LLM 调用路由到仍能完成任务的最便宜模型”。这带来以下好处:
 
 - **有公开结果的评分器。** shunt 原样使用 Switchyard 的阶段评分器。在上游的 Terminal-Bench 2.1 运行中,阶段路由保留了 Opus 4.8 基线准确率的 95.7%,成本降低 30.5%。参与对比的四个固定单模型,得分全部低于 56%。这些是上游测出的数字,不是 shunt 的:shunt 没有跑过这个基准,信号也是用自己的方式提取的。请把它们当作这种思路确实划算的证据,而不是对你配置的模型组合的承诺。
 - **多种算法。** 除阶段评分外,shunt 还提供 Switchyard 的其他算法,每一项都按模型条目单独启用。每个条目选择一种路由器类型,例如 `stage_router`(可附加交接笔记)、`llm_classifier`(其 `escalation` 模式即升级路由)、`composite`、`advisor` 等。子 agent 路由则另外通过 `[models.subagents]` 表配置。

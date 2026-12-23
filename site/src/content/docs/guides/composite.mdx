@@ -47,7 +47,13 @@ re-picked:
 message, for clients that send no session id. `stage.tool_semantics` takes the same
 four lists as a stage router's
 [`[models.router.tool_semantics]`](/guides/stage-router/#the-vocabulary), under the
-same rules. The six [per-call bounds](/reference/configuration/#per-call-bounds) go
+same rules, plus one: libsy's own built-in names are refused at startup too,
+including `bash`, `exec`, `find`, `ls`, `powershell`, and `todo_list`.
+`stage.capable_hold_turns` holds a tier for that many turns after the
+signals switch to it. Unlike the stage router's key of the same name, it applies in
+both directions: an upward switch holds the capable tier (`capable_hold`) and a
+downward one holds the efficient tier (`efficient_hold`). Under `user_turn`, a new
+user turn clears the hold. The six [per-call bounds](/reference/configuration/#per-call-bounds) go
 on `[models.router]`, not inside either sub-table.
 
 ## When the judge is not reached
@@ -58,6 +64,10 @@ call `max_judge_calls` refuses keeps the session's last retained tier when it ha
 one, or else takes the picker's default tier, so the tier never moves between a
 user turn and its tool continuations; a turn that needs no judge call is never
 refused.
+
+Under `new_session` the opening turn is the session's only judgment. If that call
+fails or is refused, the session keeps the efficient tier as its retained tier and
+the judge is not asked again; the signals can still move individual turns.
 
 A `count_tokens` probe scores no signals and makes no judge call: it answers from
 the session's retained tier, or from `stage.efficient_target` when there is none.

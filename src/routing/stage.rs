@@ -4,9 +4,11 @@
 //! shunt extracts [`ToolSignals`] from the buffered Anthropic request
 //! ([`signals`]) using Claude Code's own tool names ([`vocabulary`]), then hands
 //! them to `switchyard-libsy`'s scorer, which is the calibrated part and is not
-//! reimplemented here. Its published behaviour: one saturated signal scores
-//! `tanh(0.5) ≈ 0.46` and so cannot decide alone, while two corroborating
-//! signals reach `tanh(1.0) ≈ 0.76`.
+//! reimplemented here. Its published behaviour: one saturated capable-side
+//! signal scores `tanh(0.5) ≈ 0.46` and so cannot escalate alone, while two
+//! corroborating ones reach `tanh(1.0) ≈ 0.76`. Producing with no failed result
+//! in the window does decide alone, toward efficient, at up to
+//! `tanh(1.35) ≈ 0.87`.
 //!
 //! Nothing here calls a model. What a configured judge changes is *who* calls
 //! one: when `[models.router.classifier]` names a judge, a turn the signals
@@ -93,12 +95,13 @@ impl StageSource {
             // `capable_hold_turns` window is open — and it is deliberately not
             // evidence: it is an earlier escalation being held, which is what
             // `Sticky` already means here, and a held turn must not be read as
-            // a fresh signal that could move the pin it is holding. None of the
-            // four is evidence.
+            // a fresh signal that could move the pin it is holding.
             Self::Scorer(
                 DecisionSource::Ambiguous
                 | DecisionSource::LlmClassifier
                 | DecisionSource::CapableHold
+                | DecisionSource::EfficientHold
+                | DecisionSource::PoolHold
                 | DecisionSource::FallOpen,
             ) => false,
             Self::NoSignal | Self::Sticky => false,

@@ -89,7 +89,7 @@ Signals are scored by [`switchyard-libsy`][libsy], the scorer from
 reimplemented here. Where that dependency comes from, and the published benchmark
 results behind it, are in [Switchyard Integration](/guides/switchyard/).
 
-[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/3ddea9d30174ad835cf505a93617ba251c8eb8dd/crates/libsy
+[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/v0.5.0/crates/libsy
 [sy]: https://github.com/NVIDIA-NeMo/Switchyard
 
 ### Dimensions
@@ -111,11 +111,14 @@ fires and the production axis is never double-counted.
 
 ### Score
 
-Each maxed dimension contributes one signal unit of `0.10`, with `severity`
-normalised by its hard cap of `0.7` so it lands at the same weight:
+Each maxed capable-side dimension contributes one signal unit of `0.10`, with
+`severity` normalised by its hard cap of `0.7` so it lands at the same weight.
+Production weighs one and a half units, and producing with no failed result in
+the window adds `clean_production`, a further `1.2` units:
 
 ```
-raw   = 0.10 × (severity / 0.7 + spinning + exploring − production_intensity)
+raw   = 0.10 × (severity / 0.7 + spinning + exploring
+                − 1.5 × production_intensity − clean_production)
 score = tanh(5.0 × raw)          // signed: + capable, − efficient
 confidence = |score|
 ```
@@ -123,15 +126,25 @@ confidence = |score|
 The gain of `5.0` is what makes the range usable — without it confidence would
 cap near `±0.20` and no meaningful threshold would ever be reachable.
 
-The design is **corroborative**: no single axis can peg the decision.
+Going **up** is corroborative: no single capable-side signal can peg the
+decision. Going **down** is not: clean production is enough on its own.
 
-| Signals agreeing | `raw` | `confidence` | Clears the `0.5` default? |
+| Signals in the window | `raw` | `confidence` | Clears the `0.5` default? |
 | :-- | --: | --: | :-- |
-| One saturated | `0.10` | `tanh(0.5) ≈ 0.46` | No |
-| Two corroborating | `0.20` | `tanh(1.0) ≈ 0.76` | Yes |
+| One capable signal saturated | `0.10` | `tanh(0.5) ≈ 0.46` | No |
+| Two capable signals corroborating | `0.20` | `tanh(1.0) ≈ 0.76` | Yes, capable |
+| Any writes or edits, nothing failed | below `−0.12` | above `tanh(0.6) ≈ 0.54` | Yes, efficient |
+| Only writes and edits, nothing failed | `−0.27` | `tanh(1.35) ≈ 0.87` | Yes, efficient |
+| Only writes and edits, one hard failure | `−0.05` | `tanh(0.25) ≈ 0.24` | No |
 
 That is where the `0.5` default comes from: one wrong signal on its own is not
-enough to move a turn, and two agreeing signals are.
+enough to escalate a turn, and two agreeing signals are.
+
+The production weights arrived with Switchyard 0.5.0. Before it, production was
+worth a single unit and so could never clear `0.5` alone: at the defaults the
+scorer never chose the efficient tier, only a fall-open did. Now a session that
+is writing without failures is decided efficient, including under
+`picker = "capable_first"`.
 
 ### Decision
 
@@ -152,8 +165,8 @@ router is least sure. [The judge fallback](#the-judge-fallback) below is the
 opt-in that answers those turns with a judge after all, and only those turns.
 
 There used to be a fourth rule — a hard *de-escalate* on a settled turn whose
-tests had passed. Upstream removed it; a passing test now only clears libsy's own
-capable hold, which shunt does not use.
+tests had passed. Upstream removed it, and a passing test no longer decides
+anything on its own.
 
 Two of rule 1's three triggers fire in shunt today. Critical severity reaches it
 through the two paths in the [severity table](#severity), and a compacted context
@@ -186,6 +199,11 @@ hysteresis is the core of shunt's integration rather than a refinement on it:
 | :-- | :-- |
 | Efficient → Capable | A decision the scorer made, clearing `confidence_threshold` (0.5). A turn the cheap tier cannot serve costs more than the forfeited cache prefix. |
 | Capable → Efficient | A decision the scorer made, **and** `min_dwell_turns` elapsed, **and** `deescalate_threshold` (0.75). |
+
+At the default `0.75`, moving down takes a clean window in which about half or
+more of the reads, plans, writes, and edits are writes or edits. Tools the
+built-in vocabulary leaves uncategorised, such as `Bash`, are not counted unless
+`tool_semantics` lists them under `observe`, `mutate`, or `plan`.
 
 A fall-open, an ambiguous turn, or a turn with no tool activity is the picker's
 default, not evidence, and cannot move a tier in either direction.

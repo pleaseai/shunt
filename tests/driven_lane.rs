@@ -40,6 +40,8 @@ mod judge_harness;
 // The rest of the definition of done, split only for the 500-line ceiling.
 #[path = "driven_lane/budget.rs"]
 mod budget;
+#[path = "driven_lane/holds.rs"]
+mod holds;
 #[path = "driven_lane/overlay.rs"]
 mod overlay;
 #[path = "driven_lane/probe.rs"]
@@ -307,6 +309,53 @@ async fn a_400_from_the_judge_is_a_classifier_failure_with_no_further_judge_call
     efficient.verify().await;
     judge_a.verify().await;
     judge_b.verify().await;
+}
+
+#[tokio::test]
+async fn a_failed_custom_judge_call_is_not_retained_under_new_session() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let _env = env().await;
+    let capable = MockServer::start().await;
+    let efficient = MockServer::start().await;
+    let judge = MockServer::start().await;
+    tier_mock(CAPABLE_UPSTREAM_MODEL, 2).mount(&capable).await;
+    tier_mock(EFFICIENT_UPSTREAM_MODEL, 1)
+        .mount(&efficient)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v1/messages"))
+        .respond_with(ResponseTemplate::new(400).set_body_string(CAPTURED_SCHEMA_REJECTION))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&judge)
+        .await;
+    judge_reply_mock(captured_custom_reply("upstream-judge-a", "capable"), 1)
+        .mount(&judge)
+        .await;
+    let router = format!("classify_trigger = \"new_session\"\n{CUSTOM_ROUTER}");
+    let gateway = start_gateway(lane_config(
+        &capable,
+        &efficient,
+        &[Judge::anthropic("judge-a", &judge)],
+        Entry::Router(&router),
+    ))
+    .await;
+
+    for expected in [
+        "classifier_fail_open",
+        "llm-classifier",
+        "classifier_retained",
+    ] {
+        let response = post(&gateway, user_turn()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(source(&response), expected);
+    }
+
+    capable.verify().await;
+    efficient.verify().await;
+    judge.verify().await;
 }
 
 /// The same failure in capability mode, where the fail-open target is the

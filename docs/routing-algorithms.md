@@ -14,55 +14,56 @@ rest of the algorithms are built on, and, as they land, how each is hosted.
 ### What it is
 
 ```toml
-switchyard-libsy = { git = "https://github.com/NVIDIA-NeMo/Switchyard", rev = "3ddea9d30174ad835cf505a93617ba251c8eb8dd" }
+switchyard-libsy = "=0.5.0"
+switchyard-protocol = "=0.5.0"
+switchyard-translation = "=0.5.0"
+prefill-router = { version = "=0.5.0", optional = true }
 ```
 
-A `rev` and **no `branch` key** — the same form as the two `tungstenite` pins in
-the `[patch.crates-io]` table below it. That is the whole point of the shape: a
-branch pin moves under an unrelated `cargo update`, a `rev` pin does not, so a
-bump is a reviewed diff with a commit message.
+An **exact** requirement: upstream changes its API and its routing decisions
+between minor versions, so a bump is a reviewed diff with a commit message, not
+something an unrelated `cargo update` can do. The four crates move together.
 
-### Why a git pin rather than the release
+### From a git pin to the release
 
-`switchyard-libsy` 0.2.0 is the only published version and exports only the
-stage scorer. Upstream `main` (`0.3.0`-pre) exports `AdvisorGate`,
-`CompositeRouter`, `SubagentRouter`, `ToolSemantics`, and `HandoffNoteConfig` —
-every algorithm past §1 of the ADR. shunt is `publish = false`, so a git
-dependency is available to it; that was the fact that changed between ADR-0004
-and ADR-0005 (ADR-0005 §9).
+PR 0 pinned a git `rev` on upstream `main` (`0.3.0`-pre), because the only
+published release, 0.2.0, exported just the stage scorer and none of the
+algorithms past §1 of the ADR (ADR-0005 §9). 0.5.0 publishes all four crates
+with those algorithms, so the pin moved to the release on 2026-12-23. The rest
+of this note was written against the git pin; where 0.5.0 differs, the section
+says so, and "What 0.5.0 changed" below is the summary.
 
-Moving from the release to the pin added **no packages**: the lock stayed at 445
-entries, because libsy's new direct dependencies there (`http`, `regex`, `uuid`)
-were already in shunt's tree. The `jsonschema` tree is still not linked — zero
-`jsonschema` strings and zero `num-bigint` symbols in the release binary, the
-same check ADR-0004 used to justify taking the dependency at all.
+The first move, from 0.2.0 to the git pin, added **no packages**. The move to
+0.5.0 added **54** lock entries (495 → 549), most of them behind
+`switchyard-costs` and `switchyard-observability`, which libsy now depends on.
+ADR-0004's check that the `jsonschema` tree is not linked into the release
+binary was not repeated for 0.5.0.
 
 ### Reading the API
 
-Read the checkout cargo resolved:
+Read the source cargo resolved:
 
+```text
+~/.cargo/registry/src/index.crates.io-<hash>/switchyard-libsy-0.5.0/src/
 ```
-~/.cargo/git/checkouts/switchyard-<hash>/<short-rev>/crates/libsy/src/
-```
 
-Not the registry source (that is 0.2.0, a different API) and not GitHub's
-default branch (it moves; the pin does not).
+Not GitHub's default branch: it moves, and the pin does not. The `v0.5.0` tag is
+the same source with upstream's docs beside it.
 
-### Bumping the rev
+### Bumping the version
 
-1. Pick the new commit and read `crates/libsy/src/algorithms/util/` against the
-   current one — `stage.rs` and `tool_signals.rs` are the two files shunt's call
-   path depends on.
-2. Change the `rev` in `Cargo.toml`, run `cargo fetch`, and check the
-   `Cargo.lock` diff for packages the bump adds.
+1. Read `crates/libsy/src/algorithms/` at the new tag against the current one.
+   `util/stage.rs` and `util/tool_signals.rs` are what the pure lane depends on;
+   `llm_class.rs`, `composite.rs`, `escalation.rs`, `advisor_gate.rs`, and
+   `util/llm_judge.rs` are what the driven lanes do.
+2. Change all four versions in `Cargo.toml` and check the `Cargo.lock` diff for
+   packages the bump adds.
 3. `cargo test --all-features --workspace`, then the stage-router bench with
    `--features bench`.
-4. Re-point every hard-coded copy of the rev — this note's snippet above and
-   the `[libsy]` link definitions in the site guides (`switchyard.mdx` and
-   `stage-router.mdx`, English plus `ja`, `ko`, `zh-cn`). `git grep <old
-   rev>` must come back empty: those links are pinned for the same reason
-   the dependency is, so one left behind sends readers to source the build
-   does not use.
+4. Re-point every hard-coded copy of the version: this note's snippet above and
+   the `[libsy]` link definitions in the site guides (`switchyard.mdx`,
+   `stage-router.mdx`, and `why-shunt.md`, English plus `ja`, `ko`, `zh-cn`).
+   One left behind sends readers to source the build does not use.
 
 Two things in `src/routing/stage.rs` are deliberately built so an upstream
 change fails the build rather than drifting silently: `StageSource::Scorer`
@@ -70,7 +71,26 @@ carries libsy's own `DecisionSource` instead of re-spelling it, so a new variant
 breaks `is_signal_evidence`'s match; and `signals::extract` names the
 `ToolSignals` fields it decides rather than relying on the struct's shape.
 
-### What the pin changed
+### What 0.5.0 changed
+
+Everything here is a decision libsy makes that shunt hosts unchanged.
+
+| Upstream change | Effect here |
+| :-- | :-- |
+| `score_signal` weighs production at 1.5 units, and adds 1.2 more when nothing in the window failed | Writing without failures now decides `efficient` at the default threshold, on `stage_router`, `auto`, and `composite`. Before, production was one unit and could not clear `0.5` alone. A pinned capable tier can come down through `deescalate_threshold = 0.75`, which production alone never reached (`stage-router.md` §2) |
+| A passing test no longer clears a hold | None: the extractor never sets `tests_passed` |
+| `CompositeRouter` runs one stage profile per verdict | shunt passes the same `[models.router.stage]` settings to both, differing only in the picker default, and turns off upstream's sticky efficient tier, which no shunt key asks for |
+| `capable_hold_turns` became `hold_turns`, armed by a switch in either direction | On `type = "composite"`, a nonzero `stage.capable_hold_turns` also holds the efficient tier after a downward switch, reported as `efficient_hold`. `type = "stage_router"` keeps its own hold and is unchanged |
+| Composite reads signals from the current user turn only, and stops counting retrieval output as errors | A composite entry can decide a turn differently from before. `stage_router` uses shunt's own extractor and is unchanged |
+| The escalation verdict gained required `category` and `new_evidence` fields, and the streak counts only same-category verdicts with new evidence | Sessions latch less readily. An operator `prompt` that asks for the old two fields yields no verdict (§8) |
+| An escalation judge call that failed or was refused ends the run with an error | No visible change: `drive_gated` still replays the retained weak turn as `classifier_fail_open` (ADR-0005 §3), which libsy did itself before |
+| A custom classifier's failed judge call ends the run with an error | shunt serves the same default target as before, but the failed call retains nothing, so the next turn asks again unless an earlier user turn left a target (§7) |
+| `prefill_router` stops at the previous exchange when the newest user message has no text | An image-only turn is no longer scored on an older prompt: it replays the session's retained target, or goes to the default target when there is none |
+| Session state is keyed on `(session, agent)` instead of the session alone | None: `drive_gated` drops the agent from escalation's metadata, so a session's children still share its latch (ADR-0005 §9) |
+| Composite under `new_session` retains the efficient tier when its one judge call fails | A failed or refused opening judgment now holds for the session. Before, the next turn asked again |
+| `ToolSemantics` treats `find`, `ls`, `todo_list`, `exec`, and `powershell` as built-in names | A composite entry that lists one of them in `stage.tool_semantics` is refused at startup. `stage_router` uses shunt's own table and still accepts them |
+
+### What the git pin changed (PR 0)
 
 | Upstream change | Effect here |
 | :-- | :-- |
@@ -80,8 +100,7 @@ breaks `is_signal_evidence`'s match; and `signals::extract` names the
 | `PickOutcome`'s `score` renamed to `probability` | Not read here — both arms already destructure with `..` |
 | Confidence gate is now a band around the midpoint | `probability` outside `[0.5 − t/2, 0.5 + t/2]` is arithmetically `|score| > t`, against `>= t` before. A turn scoring *exactly* at the threshold now falls open |
 
-`score_signal` is byte-identical to 0.2.0's, so the calibration
-`docs/stage-router.md` and the site's Switchyard page describe is unchanged.
+`score_signal` was unchanged by that move; 0.5.0 is what recalibrated it.
 
 ### Not in this PR
 
@@ -240,7 +259,7 @@ warning exists to emit. ADR-0005 §2 carries the dated amendment.
 | Targets stay public model ids | A chosen target re-enters the ordinary ladder and inherits failover, pools, adapters, `effort`, and `service_tier` (ADR-0005 §2). Nothing about that is new; it now holds for four algorithms instead of one |
 | `tool_semantics` | Four operator lists over the built-in Claude Code vocabulary (below) |
 | `handoff_notes` | A system block appended on a signal-driven tier change (below) |
-| `capable_hold_turns` | After a signal-driven escalation the capable tier is held for N further turns, reported as route source `capable_hold`. A hold is **not** evidence and cannot move a pin, so the shunt default of `0` leaves pins behaving exactly as they did. `count_tokens` probes neither set nor consume a hold. libsy's early clear on a passing test never fires: shunt leaves `tests_passed` unextracted (`stage-router.md` §3) |
+| `capable_hold_turns` | After a signal-driven escalation the capable tier is held for N further turns, reported as route source `capable_hold`. A hold is **not** evidence and cannot move a pin, so the shunt default of `0` leaves pins behaving exactly as they did. `count_tokens` probes neither set nor consume a hold. |
 | One new metric | `shunt.router.decisions{model, algorithm, target, source}`, emitted for every router type including stage. `shunt.stage_router.decisions` and `.flips` are unchanged |
 | `x-gateway-routed-model` / `x-gateway-route-source` | Stamped for every router type, not only the stage router |
 | `GET /routes` | Each `routers[]` entry gains `algorithm` and `targets`. `capable_target`, `efficient_target`, and `default_tier` stay, and are present for `stage_router` and `auto` only |
@@ -807,7 +826,7 @@ uv venv && uv pip install torch transformers numpy accelerate
 PYO3_PYTHON=.venv/bin/python cargo build --features prefill-router
 ```
 
-**Bring your own checkpoint.** Switchyard v0.3.0 ships no checkpoint, no
+**Bring your own checkpoint.** Switchyard v0.5.0 ships no checkpoint, no
 exporter, and no encoder assets — upstream says so itself. The operator has to
 obtain or train a checkpoint compatible with the router, and `checkpoint` must
 name it; nothing in shunt produces one.
@@ -945,7 +964,7 @@ capable_hold_turns = 0
 
 **`[models.subagents]` with `type = "llm_classifier"`.** The overlay's second
 form, and the one upstream documents
-(`docs/routing_algorithms/subagent_routing.md` in the pinned checkout), written
+(`docs/routing_algorithms/subagent_routing.md` at the pinned tag), written
 here with shunt's public model ids:
 
 ```toml
@@ -1008,8 +1027,15 @@ startup error naming the key, as before.
 
 ### Why the algorithm's own fallback is the policy
 
-libsy's judge folds **every** call failure into "no verdict": a `400`, a
-timeout, an unparseable reply, and an empty one all arrive at the same place.
+In capability mode and on a composite, libsy's judge folds **every** call
+failure into "no verdict": a `400`, a timeout, an unparseable reply, and an empty
+one all arrive at the same place. In custom mode, since 0.5.0, only a reply that
+arrived and could not be read does. A call that failed ends libsy's run with an
+error, and `drive` serves the entry's fail-open target, which is that same
+default, with the same `classifier_fail_open` label. libsy never completed the
+turn, so the failed call retains nothing and the session's next turn asks the
+judge again. Under `user_turn` an assignment from an earlier user turn is left in
+place, so the failed turn's own tool continuations replay that target instead.
 The policy then falls back to the configured default category — `strong_target`
 in capability mode (libsy's capability default is `Capable`), the first model of
 the `default_target` group in custom mode, `stage.efficient_target` on a
@@ -1098,8 +1124,9 @@ and costs nothing, and only a turn that actually asks for a judge call is
 refused. libsy's own cascade closes that turn, as it closes any failed judge
 call. `llm_classifier` and the classifier-form overlay land where they did
 before — capability on `strong_target`, custom on `default_target`'s first
-model — reported as `classifier_fail_open`, and under `new_session` libsy
-records whatever its cascade decided as the `(session, agent)`'s assignment. A
+model — reported as `classifier_fail_open`. Under `new_session` capability mode
+records that as the `(session, agent)`'s assignment; custom mode and the overlay
+record nothing, since the refusal ends libsy's run. A
 `composite` lands on the session's last retained tier when it has one, else
 on the picker's default tier, reported as `classifier_fail_open`. It used to
 answer from `stage.efficient_target`; serving that now, while libsy keeps the
@@ -1333,7 +1360,7 @@ weak_target = "claude-sonnet-4-6"      # served before the latch
 # prompt = "…"                         # replaces the packaged trajectory-judge prompt
 # max_output_tokens = 4096
 [models.router.escalation]             # optional; shown at its defaults
-confirmations = 2                      # consecutive escalate verdicts to latch; above 1 needs a session id
+confirmations = 2                      # consecutive same-category escalate verdicts to latch; above 1 needs a session id
 recent_turn_window = 28
 window_message_chars = 500             # at least 50
 
@@ -1538,7 +1565,10 @@ from a live one.
 | `gated_error` | either | The gated turn could not be served (see the failure matrix below) | Error |
 
 Unlike the classifier labels in §7, these are shunt's names for libsy's
-evidence, not copies of it. The mapping reads the `source` and `verdict` keys
+evidence, not copies of it. Since 0.5.0 the escalate streak counts only
+consecutive verdicts that cite `new_evidence` in the same failure `category`: a
+different category restarts it at one, a decline or stale evidence resets it, and
+a judge that gave no verdict leaves it alone. The mapping reads the `source` and `verdict` keys
 libsy sets on the outcome at the pinned revision (`algorithms/escalation.rs`,
 `algorithms/advisor_gate.rs`), plus whether the outcome carries a retained
 response:
@@ -1549,7 +1579,7 @@ response:
 | `{"source": "escalation", "verdict": "escalate"}` (streak confirmed on this turn) | no response | `escalation_latch` |
 | `{"source": "escalation", "verdict": "continue"}` (the judge declined) | the weak turn | `escalation_weak` |
 | `{"source": "escalation", "verdict": "pending"}` (escalate, streak below `confirmations`) | the weak turn | `escalation_weak` |
-| `{"source": "fail_open", "reason_code": …}` from the judge (no verdict) | the weak turn | `classifier_fail_open` |
+| `{"source": "fail_open", "reason_code": …}` from the judge (an unreadable verdict), or an error after the weak turn was retained (a failed or refused judge call) | the weak turn | `classifier_fail_open` |
 | `{"source": "fallback", "reason_code": …}`, or a weak turn shunt cut before its marker | no response | `escalation_fallback` |
 | `{"source": "advisor", "verdict": "approve"}` | the executor turn | `advisor_approve` |
 | `{"source": "advisor", "verdict": "fail_open"}` | the executor turn | `advisor_fail_open` |

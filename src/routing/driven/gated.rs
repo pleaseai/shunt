@@ -43,6 +43,7 @@
 //! `fail_open = false` fails the turn on either — and nothing when no judge
 //! call was asked for.
 
+use std::future::ready;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -63,7 +64,7 @@ use crate::routing::outcome::RouteSource;
 use crate::routing::serve::gated::{
     gated_call, GatedCapture, GatedRequest, RetainedTurn, UpstreamFailure,
 };
-use crate::routing::serve::{judge_call, AdmittedContext};
+use crate::routing::serve::{judge_call, model_call, AdmittedContext};
 use crate::server::AppState;
 
 /// What one gated drive decided.
@@ -121,8 +122,9 @@ pub(crate) async fn drive_gated(
     // Scoped as `super::drive` scopes it, so an agent-id-less delegated turn
     // has a budget of its own rather than its parent's (issue #649).
     let key = JudgeBudget::key_for(&RouterContext::from_headers(headers));
-    if kind == GatedKind::Advisor {
-        scope_sessionless_advisor(&mut metadata);
+    match kind {
+        GatedKind::Advisor => scope_sessionless_advisor(&mut metadata),
+        GatedKind::Escalation => share_latch_with_children(&mut metadata),
     }
     // No pre-drive `budget.used() >= max` check, by the rule every lane
     // follows (issue #648): the budget is charged per judge call at dispatch,
@@ -131,8 +133,7 @@ pub(crate) async fn drive_gated(
     // session to the fail-open target would also override the algorithm's own
     // state: a latched escalation session would be sent back to the weak tier
     // it had already been judged unfit for, and an advisor whose review budget
-    // is spent answers live anyway. A judge call past `max_judge_calls` is
-    // refused there, and libsy folds it into its own fail-open.
+    // is spent answers live anyway.
     let engine = TranslationEngine::default();
     let policy = TranslationPolicy::default();
     let decoded =
@@ -187,13 +188,15 @@ pub(crate) async fn drive_gated(
                     (false, false) => notes.refuse_budget(),
                 }
                 async move {
+                    let call = model_call(call)?;
                     if first {
                         return gated_call(gated, call, bounds, slot).await;
                     }
                     if !reserved {
-                        return call.respond(Err(LibsyError::AlgorithmError {
+                        let refusal = LibsyError::AlgorithmError {
                             message: "max_judge_calls is spent for this session".to_string(),
-                        }));
+                        };
+                        return call.respond(ready(Err(refusal))).await;
                     }
                     judge_call(state.clone(), admitted, call, bounds, notes.failure()).await
                 }
@@ -219,7 +222,17 @@ pub(crate) async fn drive_gated(
                 error_kind = libsy_error_kind(&error),
                 "gated routing produced no outcome"
             );
-            refuse(entry, captured, notes.fail_outcome())
+            match (kind, captured, notes.fail_outcome()) {
+                (
+                    GatedKind::Escalation,
+                    Some(GatedCapture::Retained(turn)),
+                    Some(judge_outcome),
+                ) => {
+                    let hints = RouterContext::from_headers(headers);
+                    replay_unjudged(entry, turn, judge_outcome, &hints)
+                }
+                (_, captured, judge_outcome) => refuse(entry, captured, judge_outcome),
+            }
         }
         Err(_) => refuse(entry, captured, notes.fail_outcome()),
     }
@@ -245,6 +258,15 @@ fn scope_sessionless_advisor(metadata: &mut switchyard_protocol::Metadata) {
         metadata.session_id = Some(format!("shunt-sessionless-{}", uuid::Uuid::new_v4()));
         metadata.session_final = Some(true);
     }
+}
+
+/// Key escalation state on the session alone, so a delegated child reads and
+/// sets its parent's latch (ADR-0005 §9). libsy 0.5.0 keys session state on
+/// `(session, agent)` and keeps none for a child without an agent id; the
+/// probe record in [`super::retention`] is per session and must agree with it.
+fn share_latch_with_children(metadata: &mut switchyard_protocol::Metadata) {
+    metadata.agent_id = None;
+    metadata.is_subagent = false;
 }
 
 /// The outer guard on one gated drive: the gated call at its full duration,
@@ -404,6 +426,26 @@ fn decide(
     }
 }
 
+/// libsy ends the run with an error when the escalation judge's call fails or
+/// is refused, though the turn it was to rule on is complete. ADR-0005 §3 has
+/// a judge failure after a complete retained turn fail open to that turn.
+fn replay_unjudged(
+    entry: &DrivenEntry,
+    turn: RetainedTurn,
+    judge_outcome: &'static str,
+    hints: &RouterContext<'_>,
+) -> GatedDecision {
+    entry
+        .retention
+        .observe_escalation(hints, false, Instant::now());
+    GatedDecision::Replay {
+        turn,
+        target: entry.fail_open.clone(),
+        source: RouteSource::DrivenFailOpen,
+        judge_outcome: Some(judge_outcome),
+    }
+}
+
 /// The two messages a REDO appends — the discarded turn's echo and the
 /// advisor's plan, which upstream pushes onto the request it routes — encoded
 /// back to Anthropic JSON so they can be appended to the caller's own body.
@@ -520,7 +562,7 @@ fn untranslatable(entry: &DrivenEntry, kind: GatedKind) -> GatedDecision {
 }
 
 /// A closed label for a drive error, for the log line.
-fn libsy_error_kind(error: &LibsyError) -> &'static str {
+pub(super) fn libsy_error_kind(error: &LibsyError) -> &'static str {
     match error {
         LibsyError::ClientCall { .. } => "client_call",
         LibsyError::AlgorithmError { .. } => "algorithm_error",

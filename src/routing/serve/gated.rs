@@ -42,6 +42,7 @@
 //! translation of the answer, not the answer.
 
 use std::borrow::Cow;
+use std::future::ready;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -170,8 +171,7 @@ pub(crate) enum GatedCapture {
 /// Serve the drive's first `CallModel` with the caller's own turn.
 ///
 /// Records the capture before fulfilling the promise, so the drive can read it
-/// back whatever libsy then does with the response. Returns `Err` only when
-/// `respond` itself fails, as [`super::judge_call`] does.
+/// back whatever libsy then does with the response.
 pub(crate) async fn gated_call(
     request: &GatedRequest<'_>,
     call: CallModel,
@@ -179,14 +179,14 @@ pub(crate) async fn gated_call(
     slot: &Mutex<Option<GatedCapture>>,
 ) -> switchyard_libsy::Result<()> {
     let Some(target) = call.models.first().cloned() else {
-        return call.respond(Err(LibsyError::NoTargets));
+        return call.respond(ready(Err(LibsyError::NoTargets))).await;
     };
     let capture = capture(request, target.as_str(), bounds).await;
     let result = promise_result(&capture, &target);
     *slot
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(capture);
-    call.respond(result)
+    call.respond(ready(result)).await
 }
 
 /// Dispatch and retain one gated turn under its three bounds.
@@ -711,10 +711,8 @@ fn promise_result(capture: &GatedCapture, target: &ModelId) -> switchyard_libsy:
                 })?;
             LlmResponse::Agg(decoded.response)
         }
-        // A stream whose only item is a transport error, not an `Err` promise:
-        // upstream's escalation classifier catches `Transport` only while
-        // *buffering* the weak turn (and falls back to the strong tier), while
-        // an `Err` from the call itself propagates and would fail the request.
+        // A stream whose only item is a transport error: libsy's escalation
+        // falls back to the strong tier on one.
         GatedCapture::Cut(reason) => {
             let error = LlmClientError::Transport {
                 source: Box::new(GatedCut(*reason)),
@@ -744,7 +742,11 @@ fn promise_result(capture: &GatedCapture, target: &ModelId) -> switchyard_libsy:
                     message: body,
                 }));
             }
-            return Err(client_call(LlmClientError::UpstreamHttp { status, body }));
+            return Err(client_call(LlmClientError::UpstreamHttp {
+                status,
+                body,
+                headers: Box::default(),
+            }));
         }
     };
     Ok(Response {

@@ -61,28 +61,36 @@ classifier is configured, and they are unchanged by the driven lane.
 | `src/proxy/failover.rs` | The single live call site |
 
 Scoring itself is `switchyard-libsy` and is not reimplemented. The dependency is
-a **git pin at an immutable `rev` on upstream `main`**, not the crates.io
-release — the same form as the two `tungstenite` pins, with a `rev` and no
-`branch` key, so a bump is a reviewed diff rather than a side effect of an
-unrelated `cargo update` (ADR-0005 §9). 0.2.0 is the only published release and
-`main` (`0.3.0`-pre) carries the algorithms ADR-0005 builds on, which the
-release does not export at all. Read the checkout cargo resolved
-(`~/.cargo/git/checkouts/switchyard-*/<rev>/crates/libsy/`), not the registry
-source and not GitHub's default branch, when checking the API.
+an exact pin on the crates.io release, `=0.5.0`; `routing-algorithms.md` §1
+covers why it was a git pin before, how to read its source, and how to bump it.
 
-Three things the pin changed for this subsystem:
+What upstream's versions changed for this subsystem:
 
 - `ToolSignals` gained `repeated_failure`, `tool_result_count`,
   `assistant_turn_count`, `new_count`, and `recent_new_count` (§3).
 - `DecisionSource::TestsPassed` is gone. Upstream dropped the hard
-  de-escalation shortcut; a passing test now only clears a capable hold, and
-  that clear can never fire here because the extractor leaves `tests_passed`
-  at `false` (§3).
-- `DecisionSource::CapableHold` is new — libsy's own hysteresis, which shunt
-  treats as not-evidence for the same reason `Sticky` is not evidence (§4).
+  de-escalation shortcut, and a passing test no longer affects a decision.
+- `DecisionSource::CapableHold`, and since 0.5.0 `EfficientHold` and `PoolHold`,
+  are libsy's own hysteresis, which shunt treats as not-evidence for the same
+  reason `Sticky` is not evidence (§4).
+- 0.5.0 recalibrated `score_signal`. Production weighs 1.5 units instead of one,
+  and producing with no failed result in the window adds 1.2 more:
 
-`score_signal` is byte-identical to 0.2.0's, so the calibration below is
-unchanged.
+  ```text
+  raw   = 0.10 × (severity/0.7 + spinning + exploring − 1.5 × production − clean)
+  score = tanh(5 × raw)        clean = 1.2 when production > 0 and severity == 0
+  ```
+
+  One capable-side signal still scores `0.46` and two `0.76`, so escalating still
+  needs corroboration. Clean production does not: any write or edit in a window
+  with no failure scores past `−0.54`, and a window of nothing else reaches
+  `−0.87`. At the default `confidence_threshold = 0.5` that decides `efficient`,
+  where before 0.5.0 it fell open to the picker, so a `capable_first` session
+  that is writing cleanly now moves off the capable tier. The default
+  `deescalate_threshold = 0.75` is reached once about half of the window's reads,
+  plans, writes, and edits are writes or edits, after `min_dwell_turns`. Tools
+  the built-in vocabulary leaves uncategorised, `Bash` included, are not counted
+  unless `tool_semantics` lists them under `observe`, `mutate`, or `plan` (§3.1).
 
 ## 3. Signal extraction
 
@@ -227,9 +235,7 @@ and a hold is *not* evidence: it cannot move a pin in either direction, for the
 same reason `Sticky` cannot. `count_tokens` probes neither set a hold nor
 consume one, which follows from their recording nothing at all.
 
-libsy's stateful `StageClassifier` clears a hold early on a passing test. That
-path is dead here by construction — the extractor never sets `tests_passed`
-(§3) — so a hold runs its full count or is superseded by a later escalation.
+A hold runs its full count or is superseded by a later escalation.
 
 `apply` takes the estimate as a **closure of one `bool`**, not as a value. The
 compaction latch is an input to scoring rather than a filter on it, and the

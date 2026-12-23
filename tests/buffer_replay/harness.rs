@@ -187,12 +187,25 @@ pub(crate) async fn post_in_session(
     stream: bool,
     session: Option<&str>,
 ) -> reqwest::Response {
+    post_as(gateway, stream, session, None).await
+}
+
+/// [`post_in_session`], sent by the delegated child `agent` when one is named.
+pub(crate) async fn post_as(
+    gateway: &TestGateway,
+    stream: bool,
+    session: Option<&str>,
+    agent: Option<&str>,
+) -> reqwest::Response {
     let mut request = client()
         .post(format!("{}/v1/messages", gateway.base_url))
         .header("content-type", "application/json")
         .header("x-shunt-token", CLIENT_TOKEN);
     if let Some(session) = session {
         request = request.header("x-claude-code-session-id", session);
+    }
+    if let Some(agent) = agent {
+        request = request.header("x-claude-code-agent-id", agent);
     }
     request
         .body(

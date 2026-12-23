@@ -407,7 +407,7 @@ async fn a_replayed_gated_turn_is_billed_once() {
         .await;
     JUDGE
         .mock(
-            verdict(json!({"escalate": false, "reason": "progressing"})),
+            verdict(json!({"escalate": false, "category": "none", "new_evidence": false, "reason": "progressing"})),
             1,
         )
         .mount(&upstream)
@@ -441,7 +441,7 @@ async fn a_turn_discarded_for_escalation_and_the_escalated_turn_are_each_billed_
         .mount(&upstream)
         .await;
     JUDGE
-        .mock(verdict(json!({"escalate": true, "reason": "stuck"})), 1)
+        .mock(verdict(json!({"escalate": true, "category": "repetition", "new_evidence": true, "reason": "stuck"})), 1)
         .mount(&upstream)
         .await;
     STRONG
@@ -547,7 +547,7 @@ async fn a_gated_turn_captured_from_a_passthrough_tier_is_not_billed() {
         .await;
     JUDGE
         .mock(
-            verdict(json!({"escalate": false, "reason": "progressing"})),
+            verdict(json!({"escalate": false, "category": "none", "new_evidence": false, "reason": "progressing"})),
             1,
         )
         .mount(&upstream)
@@ -610,7 +610,7 @@ async fn a_streamed_capture_cut_by_the_duration_bound_is_billed_once() {
     let upstream = MockServer::start().await;
     JUDGE
         .mock(
-            verdict(json!({"escalate": false, "reason": "progressing"})),
+            verdict(json!({"escalate": false, "category": "none", "new_evidence": false, "reason": "progressing"})),
             0,
         )
         .mount(&upstream)
@@ -662,7 +662,7 @@ async fn a_streamed_capture_cut_by_the_byte_cap_is_billed_once() {
     let upstream = MockServer::start().await;
     JUDGE
         .mock(
-            verdict(json!({"escalate": false, "reason": "progressing"})),
+            verdict(json!({"escalate": false, "category": "none", "new_evidence": false, "reason": "progressing"})),
             0,
         )
         .mount(&upstream)

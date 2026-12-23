@@ -14,7 +14,8 @@ description: 각 세션을 약한 타깃에서 시작하고, 판정 모델이 �
 모델이 **완성된** 턴을 판정합니다.
 
 - 거절 판정은 상향 전환 연속 횟수를 0으로 되돌립니다.
-- 상향 전환 판정은 그 횟수를 늘립니다. 연속 횟수가 `confirmations`보다 작은 동안에는
+- 상향 전환 판정은 직전과 같은 종류의 실패에 대한 새 증거를 댈 때 그 횟수를 늘립니다. 다른
+  종류의 실패면 1부터 다시 세고, 새 증거가 없으면 0으로 되돌립니다. 연속 횟수가 `confirmations`보다 작은 동안에는
   붙잡아 둔 약한 턴을 제공합니다.
 - 연속 횟수가 `confirmations`에 닿으면 세션이 고정됩니다. 그 턴의 약한 답은 버리고
   `strong_target`이 턴을 제공하며, 이후 그 세션의 모든 턴은 판정 호출도 버퍼링도 없이
@@ -51,6 +52,12 @@ confirmations = 2
 없으면 매 턴이 0에서 시작해 세션이 끝내 고정되지 않습니다. 판정 모델은 최근
 `recent_turn_window`개 메시지를 보며, 메시지마다 `window_message_chars`자로 잘립니다.
 `weak_target`은 `classifier_target`과 같은 id여도 됩니다.
+
+직접 쓴 `prompt`는 업스트림의 지시문을 대체하지만 판정 스키마는 그대로입니다. 판정 모델은
+네 필드로 답해야 합니다. `escalate`, `category`(`none`, `repetition`, `false_progress`,
+`drift`, `desperation`, `capability_gap` 중 하나), `new_evidence`(이번 턴이 이전 판정에 없던
+증거를 더하는지), `reason`입니다. 하나라도 빠진 응답은 판정 없음으로 처리됩니다. 따라서
+`escalate`와 `reason`만 요구하던 이전 shunt 릴리스용 프롬프트는 고쳐야 합니다.
 
 여섯 개 [호출당 한도](/ko/reference/configuration/#호출당-한도)는 `[models.router]`에
 놓으며, 그중 `gated_*` 세 개가 붙잡아 둔 약한 턴에 상한을 겁니다. classifier 형태의

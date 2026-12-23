@@ -99,8 +99,9 @@ pub(super) enum Policy {
     /// Recorded only from the two outcomes that show the tier libsy kept: a
     /// fall-open that served the retained tier (`retained`), and a judge
     /// verdict that set the tier and was served (`llm-classifier`). A stage
-    /// signal (`override`, `dimensions`, `capable_hold`, `ambiguous`) or the
-    /// picker's `fall_open` serves a tier without saying what is retained —
+    /// signal (`override`, `dimensions`, `capable_hold`, `efficient_hold`,
+    /// `ambiguous`) or the picker's `fall_open` serves a tier without saying
+    /// what is retained —
     /// libsy's stage router overwrites the judge's evidence with its own — so
     /// those leave the record unchanged. The record can therefore lag libsy's
     /// by the turns between two revealing outcomes; a probe in that gap answers
@@ -108,9 +109,9 @@ pub(super) enum Policy {
     CompositeTier,
     /// A `mode = "escalation"` router's latch onto `strong`.
     ///
-    /// libsy keeps the latch in `FallThrough` session state keyed by the
-    /// session id alone, so a session's parent and every child share it, and
-    /// drops it after [`LATCH_IDLE_TTL`] idle. A completed escalation drive
+    /// libsy keeps the latch in `FallThrough` session state, which
+    /// `drive_gated` keys by the session id alone, so a session's parent and
+    /// every child share it, and drops it after [`LATCH_IDLE_TTL`] idle. A completed escalation drive
     /// that served the latch or confirmed an escalation sets it; any other
     /// completed outcome — the weak tier served, a fail-open, a fallback, an
     /// evidence string this build does not know — clears it.

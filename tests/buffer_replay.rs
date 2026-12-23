@@ -27,6 +27,9 @@ mod harness;
 #[path = "buffer_replay/advisor.rs"]
 mod advisor;
 
+#[path = "buffer_replay/confirmation.rs"]
+mod confirmation;
+
 #[path = "buffer_replay/transport.rs"]
 mod transport;
 
@@ -53,7 +56,8 @@ use judge_harness::{
     EFFICIENT_UPSTREAM_MODEL, ROUTER_ID,
 };
 
-pub(crate) const DECLINE: &str = r#"{"escalate": false, "reason": "progressing"}"#;
+pub(crate) const DECLINE: &str =
+    r#"{"escalate": false, "category": "none", "new_evidence": false, "reason": "progressing"}"#;
 
 /// The weak tier the test runs on: the passthrough Anthropic adapter or the
 /// injecting Responses one.
@@ -249,6 +253,51 @@ async fn a_stalled_escalation_judge_replays_the_weak_turn_it_retained() {
         .await
         .expect("the stalled judge call was cancelled")
         .ok();
+}
+
+#[tokio::test]
+async fn a_budget_refused_escalation_judge_replays_the_weak_turn_it_retained() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let _env = env().await;
+    let (strong, efficient, responses, judge) = (
+        MockServer::start().await,
+        MockServer::start().await,
+        MockServer::start().await,
+        MockServer::start().await,
+    );
+    messages_mock(
+        sse_reply(anthropic_sse(CAPABLE_UPSTREAM_MODEL, "STRONG")),
+        0,
+    )
+    .mount(&strong)
+    .await;
+    messages_mock(
+        sse_reply(anthropic_sse(EFFICIENT_UPSTREAM_MODEL, "WEAK-ANSWER")),
+        2,
+    )
+    .mount(&efficient)
+    .await;
+    messages_mock(judge_text(DECLINE), 1).mount(&judge).await;
+    let tiers = Tiers::of(&strong, &efficient, &responses, judge.uri());
+    let router = format!(
+        "max_judge_calls = 1\n{}",
+        escalation_router("efficient-alias")
+    );
+    let gateway = start_gateway(gated_config(&tiers, &router)).await;
+
+    for expected in ["escalation_weak", "classifier_fail_open"] {
+        let response = post(&gateway, true).await;
+        assert_eq!(response.status(), StatusCode::OK, "{expected}");
+        assert_eq!(header(&response, "x-gateway-route-source"), expected);
+        let events = sse_events(&response.text().await.unwrap());
+        assert_eq!(streamed_text(&events), "WEAK-ANSWER", "{expected}");
+    }
+
+    strong.verify().await;
+    efficient.verify().await;
+    judge.verify().await;
 }
 
 /// DoD 5. A weak turn that ends before `message_stop` is never served: the

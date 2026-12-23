@@ -30,7 +30,7 @@ model id 하나를 스스로 판단하게 만들 수도 있습니다. [스테이
 
 ## NVIDIA Switchyard 기반 라우팅
 
-스테이지 라우터와 판정자 기반 라우터는 shunt가 직접 고안한 휴리스틱이 아닙니다. NVIDIA [Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) 프로젝트의 라우팅 라이브러리인 [`switchyard-libsy`](https://github.com/NVIDIA-NeMo/Switchyard/tree/3ddea9d30174ad835cf505a93617ba251c8eb8dd/crates/libsy)를 토대로 합니다. Switchyard는 "각 LLM 호출을 그 일을 해낼 수 있는 가장 저렴한 모델로" 라우팅하는 프로젝트입니다. 덕분에 얻는 이점은 다음과 같습니다.
+스테이지 라우터와 판정자 기반 라우터는 shunt가 직접 고안한 휴리스틱이 아닙니다. NVIDIA [Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) 프로젝트의 라우팅 라이브러리인 [`switchyard-libsy`](https://github.com/NVIDIA-NeMo/Switchyard/tree/v0.5.0/crates/libsy)를 토대로 합니다. Switchyard는 "각 LLM 호출을 그 일을 해낼 수 있는 가장 저렴한 모델로" 라우팅하는 프로젝트입니다. 덕분에 얻는 이점은 다음과 같습니다.
 
 - **공개된 결과가 있는 스코어러.** shunt는 Switchyard의 스테이지 스코어러를 수정 없이 사용합니다. 업스트림의 Terminal-Bench 2.1 실행에서 스테이지 라우팅은 Opus 4.8 베이스라인 정확도의 95.7%를 유지하면서 비용을 30.5% 줄였습니다. 비교 대상인 단일 고정 모델 네 개는 모두 56% 미만이었습니다. 이 수치는 shunt가 아니라 업스트림이 낸 것입니다. shunt는 이 벤치마크를 돌린 적이 없고 신호도 자체 방식으로 추출합니다. 따라서 설정하려는 모델 쌍에 대한 보장이 아니라 이 접근 방식이 효과가 있다는 근거로 읽어야 합니다.
 - **여러 가지 알고리즘.** shunt는 스테이지 채점 외에도 Switchyard의 다른 알고리즘을 제공하며, 모두 모델 항목 단위로 켭니다. 항목마다 라우터 타입을 하나 고릅니다. `stage_router`(핸드오프 노트를 더할 수 있음), `llm_classifier`(`escalation` 모드가 에스컬레이션 라우팅), `composite`, `advisor` 같은 타입이 있습니다. 서브에이전트 라우팅은 이와 별개로 `[models.subagents]` 테이블로 설정합니다.

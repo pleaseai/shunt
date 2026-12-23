@@ -199,8 +199,8 @@ impl JudgeBudget {
     /// digest for the session, or `None` for a sessionless request.
     ///
     /// Not a budget key — no budget counts a delegated turn on it. It is the
-    /// key [`super::retention`] holds an escalation latch under, because libsy
-    /// keeps that latch in session state keyed by the session id alone, so a
+    /// key [`super::retention`] holds an escalation latch under, because
+    /// `drive_gated` keys libsy's latch state by the session id alone, so a
     /// session's parent and its children share it.
     pub(super) fn session_key(hints: &RouterContext<'_>) -> Option<BudgetKey> {
         let session = hints

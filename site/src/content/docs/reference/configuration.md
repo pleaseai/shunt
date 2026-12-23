@@ -1065,8 +1065,8 @@ one-hop rule as the stage router's, and a judge must not resolve to a
 
 The third `llm_classifier` mode starts each session on `weak_target`, holds each
 turn, and has a judge rule on the **completed** turn. After `confirmations`
-consecutive escalate verdicts the session latches, and `strong_target` serves
-that turn and every later one. See the [Escalation guide](/guides/escalation/).
+consecutive escalate verdicts, each citing new evidence of the same kind of
+failure, the session latches, and `strong_target` serves that turn and every later one. See the [Escalation guide](/guides/escalation/).
 
 ```toml
 [[models]]
@@ -1096,7 +1096,7 @@ confirmations = 2
 | `weak_target` | ✅ required | Model id served before the latch. It may be the same id as `classifier_target` |
 | `prompt` | packaged prompt | Replaces the packaged trajectory-judge prompt |
 | `max_output_tokens` | `4096` | Completion-token ceiling on the judge verdict. Must be at least `1` |
-| `escalation.confirmations` | `2` | Consecutive escalate verdicts required to latch. Must be at least `1`. Above `1` needs a session id: without one every turn starts from zero and the session never latches |
+| `escalation.confirmations` | `2` | Consecutive escalate verdicts required to latch, each citing new evidence of the same kind of failure. Must be at least `1`. Above `1` needs a session id: without one every turn starts from zero and the session never latches |
 | `escalation.recent_turn_window` | `28` | Trailing messages shown to the judge. Must be at least `1` |
 | `escalation.window_message_chars` | `500` | Per-message character cap inside that window. Must be at least `50` |
 
@@ -1148,8 +1148,8 @@ confidence_threshold = 0.5
 | `stage.efficient_target` | ✅ required | Efficient tier |
 | `stage.confidence_threshold` | ✅ required | Corroboration a decisive signal needs, in `(0.0, 1.0]` |
 | `stage.recent_turn_window` | `3` | Trailing tool results the signals are computed over. Must be at least `1` |
-| `stage.capable_hold_turns` | `0` | Turns the capable tier is held after a signal-driven escalation; shunt's default is `0`, upstream's is `2` |
-| `stage.tool_semantics` | — | The same four lists as [`[models.router.tool_semantics]`](#modelsroutertool_semantics-optional), under the same rules |
+| `stage.capable_hold_turns` | `0` | Turns a tier is held after the signals switch to it, in either direction: route source `capable_hold` after an upward switch, `efficient_hold` after a downward one. Under `classify_trigger = "user_turn"` a new user turn clears the hold. shunt's default is `0`, upstream's is `2` |
+| `stage.tool_semantics` | — | The same four lists as [`[models.router.tool_semantics]`](#modelsroutertool_semantics-optional), under the same rules; names libsy has built in, such as `bash` and `exec`, are also refused |
 
 The six [per-call bounds](#per-call-bounds) go on `[models.router]`, not inside
 either sub-table. A turn the classifier cannot reach falls open to
@@ -1366,7 +1366,7 @@ so the build links libpython and the running gateway needs `torch`,
 `transformers`, `numpy`, and `accelerate` importable in the interpreter it
 embedded — set `PYO3_PYTHON` at build time to that interpreter (3.10 or newer,
 with a shared libpython) rather than letting PyO3 take the first `python3` on
-`PATH`. It also needs a router checkpoint: Switchyard v0.3.0 ships no
+`PATH`. It also needs a router checkpoint: Switchyard v0.5.0 ships no
 checkpoint, exporter, or encoder assets, so obtaining or training a compatible
 one is the operator's job. When either is missing the gateway refuses to
 start, and a hot reload that hits the same problem is refused with the running

@@ -30,7 +30,7 @@ shunt は受け取ったモデル id を尊重するだけです — エージ�
 
 ## NVIDIA Switchyard を土台にしたルーティング
 
-ステージルーターとジャッジを使うルーターは、shunt が独自に考え出したヒューリスティックではありません。NVIDIA の [Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) プロジェクトのルーティングライブラリ [`switchyard-libsy`](https://github.com/NVIDIA-NeMo/Switchyard/tree/3ddea9d30174ad835cf505a93617ba251c8eb8dd/crates/libsy) を土台にしています。Switchyard は「各 LLM 呼び出しを、その仕事をこなせるもっとも安いモデルへ」ルーティングするプロジェクトです。そのおかげで、次の利点があります。
+ステージルーターとジャッジを使うルーターは、shunt が独自に考え出したヒューリスティックではありません。NVIDIA の [Switchyard](https://github.com/NVIDIA-NeMo/Switchyard) プロジェクトのルーティングライブラリ [`switchyard-libsy`](https://github.com/NVIDIA-NeMo/Switchyard/tree/v0.5.0/crates/libsy) を土台にしています。Switchyard は「各 LLM 呼び出しを、その仕事をこなせるもっとも安いモデルへ」ルーティングするプロジェクトです。そのおかげで、次の利点があります。
 
 - **公開された結果を持つスコアラー。** shunt は Switchyard のステージスコアラーを改変せずに使います。上流の Terminal-Bench 2.1 の実行では、ステージルーティングは Opus 4.8 ベースラインの正解率の 95.7% を保ちながらコストを 30.5% 下げました。比較対象の単一固定モデル 4 つは、いずれも 56% 未満でした。これは shunt ではなく上流が出した数値です。shunt はこのベンチマークを実行しておらず、シグナルも独自の方法で抽出しています。設定するモデルの組に対する保証ではなく、このアプローチが割に合うことの根拠として読んでください。
 - **複数のアルゴリズム。** shunt はステージ採点に加えて Switchyard のほかのアルゴリズムも備えており、いずれもモデルエントリ単位でオプトインします。エントリごとにルータータイプを 1 つ選びます。`stage_router`（ハンドオフノートを追加可能）、`llm_classifier`（`escalation` モードがエスカレーションルーティング）、`composite`、`advisor` などがあります。サブエージェントルーティングはこれとは別に `[models.subagents]` テーブルで設定します。
