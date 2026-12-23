@@ -13,7 +13,7 @@ shunt의 [스테이지 라우터](/ko/guides/stage-router/)는 자체 스코어�
 얼마인지를 다룹니다. 각 알고리즘이 한 턴을 어떻게 판정하는지는 그 알고리즘과 함께
 있습니다 — [라우팅 개요](/ko/guides/routing/)에서 시작하세요.
 
-[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/3ddea9d30174ad835cf505a93617ba251c8eb8dd/crates/libsy
+[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/v0.5.0/crates/libsy
 [sy]: https://github.com/NVIDIA-NeMo/Switchyard
 
 ## shunt가 가져온 것
@@ -25,7 +25,7 @@ Switchyard는 게이트웨이 한 벌을 제공합니다. 프록시 서버, 프�
 
 | Switchyard 구성 요소 | shunt에서 |
 | :-- | :-- |
-| `switchyard-libsy` 스테이지 스코어러 | **사용** — 업스트림 `main`의 검토된 리비전에 고정 |
+| `switchyard-libsy` 스테이지 스코어러 | **사용** — 정확히 `0.5.0`에 고정 |
 | `switchyard-protocol` | libsy의 의존성으로 딸려옴. shunt는 `Request`를 만들지 않음 |
 | `switchyard-translation` | **라우팅 경계에서만 사용** — 판정 요청과 그 응답의 중립 ⇄ Anthropic 변환. Anthropic → Responses 와이어 변환은 계속 shunt 자신의 `src/model/responses_request.rs`가 맡음 |
 | `switchyard-server` | **미사용** — shunt가 곧 서버 |
@@ -39,13 +39,12 @@ Switchyard는 게이트웨이 한 벌을 제공합니다. 프록시 서버, 프�
 libsy의 `ToolSignals` 구조체를 직접 채우고 `pick_tier`를 호출합니다. 그 구조체의
 모든 필드가 `pub`이라 사이에 번역 계층이 들어가지 않습니다.
 
-의존성은 crates.io 릴리스가 아니라 업스트림 `main`의 **불변 리비전에 건 git 핀**이고,
-`branch` 키 없이 `rev`만 씁니다 — shunt의 `tungstenite` 핀 두 개와 같은 형태입니다.
-따라서 버전을 올리는 일은 검토를 거친 diff이지, 무관한 `cargo update`가 할 수 있는
-일이 아닙니다. `0.2.0`은 유일한 공개 릴리스이고 `main`은 이미 갈라졌습니다. 스테이지
-스코어링 너머의 알고리즘 — advisor gate, composite 라우팅, 서브에이전트 라우팅,
-tool semantics, handoff note — 은 `main`에만 있습니다. API를 확인할 때는 레지스트리
-소스도, 움직이는 GitHub 기본 브랜치도 아니라 cargo가 해석한 체크아웃을 읽으세요.
+의존성은 crates.io 릴리스에 건 **정확한 버전 핀** `=0.5.0`이고, shunt가 쓰는 다른
+Switchyard 크레이트도 같은 버전을 씁니다. 업스트림은 마이너 버전 사이에서도 API와 라우팅
+판정을 바꾸므로, 버전을 올리는 일은 검토를 거친 diff이지 무관한 `cargo update`가 할 수
+있는 일이 아닙니다. 0.5.0 전까지는 업스트림 `main`에 건 git 핀이었습니다. 공개 릴리스가
+스테이지 스코어러만 내보냈기 때문입니다. API를 확인할 때는 움직이는 GitHub 기본 브랜치가
+아니라 cargo가 해석한 레지스트리 소스나 `v0.5.0` 태그를 읽으세요.
 
 ### 학습형 프리필 라우터
 
@@ -181,11 +180,15 @@ Claude Code 게이트웨이이므로 그래야 하고, shunt가 벤더링한 코
 자체와 `async-stream`, `async-stream-impl`입니다. `switchyard-protocol`은 libsy의 의존성
 으로 이미 트리에 있었습니다.
 
+`0.5.0`으로 올리면서 락 항목이 **54개** 늘었습니다(495 → 549). 대부분은 libsy가 새로
+의존하는 업스트림 크레이트 `switchyard-costs`와 `switchyard-observability`를 따라 들어온
+것입니다. 위의 바이너리 확인은 이 버전에서 다시 하지 않았습니다.
+
 ## 저작자 표시
 
 `switchyard-libsy`는 Apache-2.0, © NVIDIA Corporation입니다. shunt는 그 스테이지
 스코어러를 수정 없이 사용합니다. 거절한 각 기능과 그 이유를 포함한 shunt 쪽 설계
 기록은
 [ADR-0004](https://github.com/pleaseai/shunt/blob/main/.please/docs/decisions/0004-content-aware-stage-router.md)
-이고, 릴리스 대신 업스트림 `main`을 핀으로 잡은 결정은
+이고, 업스트림의 나머지 알고리즘까지 호스팅하기로 한 결정은
 [ADR-0005](https://github.com/pleaseai/shunt/blob/main/.please/docs/decisions/0005-routing-algorithm-extensions.md)입니다.

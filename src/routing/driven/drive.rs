@@ -10,6 +10,7 @@
 //! is to read that evidence rather than to invent a policy beside it. The
 //! reading is the table in [the module docs](super).
 
+use std::future::ready;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -21,9 +22,9 @@ use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
 use crate::config::CallBounds;
 use crate::routing::context::{libsy_metadata, RouterContext};
-use crate::routing::driven::{budget::JudgeBudget, DrivenEntry};
+use crate::routing::driven::{budget::JudgeBudget, gated::libsy_error_kind, DrivenEntry};
 use crate::routing::outcome::RouteSource;
-use crate::routing::serve::{judge_call, AdmittedContext, JudgeFailure};
+use crate::routing::serve::{judge_call, model_call, AdmittedContext, JudgeFailure};
 use crate::routing::stage::{StageSource, StageTier};
 use crate::server::AppState;
 
@@ -135,20 +136,20 @@ pub(crate) async fn drive(
                     notes.refuse_budget();
                 }
                 async move {
+                    let call = model_call(call)?;
                     if !reserved {
-                        // libsy folds a refused call into "no verdict" and
-                        // closes its own cascade. Which target that lands on is
-                        // the algorithm's to decide — the classifier forms
-                        // close on their `default_target`, a composite on its
-                        // retained tier or its picker — so this refusal reports
-                        // no destination of its own, exactly as a judge that
-                        // answered nothing usable does. The note is what keeps
-                        // the *label* from being folded in too: without it the
+                        // This refusal names no destination of its own. In
+                        // capability mode and on a composite, libsy folds it
+                        // into "no verdict" and picks the target itself; in
+                        // custom mode it ends the run, and the `Err` arm below
+                        // serves the entry's fail-open target. The note keeps
+                        // the *label* from being folded in as well: without it the
                         // refusal would be counted as `invalid_reply`, blaming
                         // the judge for a call it was never asked to make.
-                        return call.respond(Err(LibsyError::AlgorithmError {
+                        let refusal = LibsyError::AlgorithmError {
                             message: "max_judge_calls is spent for this session".to_string(),
-                        }));
+                        };
+                        return call.respond(ready(Err(refusal))).await;
                     }
                     judge_call(state.clone(), admitted, call, bounds, notes.failure()).await
                 }
@@ -178,13 +179,17 @@ pub(crate) async fn drive(
             );
             decision
         }
-        // libsy folds a failed call into "no verdict" and answers from its own
-        // default, so an `Err` here is the algorithm itself refusing to route
-        // — no targets, or a construction it could not complete.
+        // Two ways here. A custom classifier's judge call that failed or was
+        // refused: libsy ends the run on it instead of answering from the
+        // default group, so this fail-open is what serves that group's target,
+        // and nothing is retained for the session. Otherwise the algorithm
+        // itself refused to route — no targets, or a construction it could not
+        // complete. Kind only: the error can carry an upstream body, and this
+        // line rides into every log sink the operator configured.
         Ok(Err(error)) => {
             tracing::warn!(
                 router = %admitted.router_id(),
-                error = %error,
+                error_kind = libsy_error_kind(&error),
                 "driven routing produced no outcome; serving the fail-open target"
             );
             fail_open(entry, label("invalid_reply"))
@@ -415,6 +420,8 @@ fn decision_source(label: &str) -> Option<DecisionSource> {
     let source = match label {
         "override" => DecisionSource::Override,
         "capable_hold" => DecisionSource::CapableHold,
+        "efficient_hold" => DecisionSource::EfficientHold,
+        "pool_hold" => DecisionSource::PoolHold,
         "dimensions" => DecisionSource::Dimensions,
         "ambiguous" => DecisionSource::Ambiguous,
         "llm-classifier" => DecisionSource::LlmClassifier,

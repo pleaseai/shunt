@@ -14,7 +14,9 @@ Each turn on a session that has not latched is made on `weak_target` and held.
 The judge then rules on the **completed** turn:
 
 - A decline resets the escalate streak.
-- An escalate verdict extends it. While the streak is below `confirmations`, the
+- An escalate verdict extends it when it cites new evidence of the same kind of
+  failure as the last one. A different kind of failure restarts the streak at one,
+  and a verdict with no new evidence resets it. While the streak is below `confirmations`, the
   held weak turn is served.
 - When the streak reaches `confirmations`, the session latches: that turn's weak
   answer is discarded and `strong_target` serves it, and every later turn of the
@@ -53,6 +55,13 @@ defaults, which are upstream's benchmarked configuration. `confirmations` above
 never latches. The judge sees the trailing `recent_turn_window` messages, each
 capped at `window_message_chars` characters. `weak_target` may be the same id as
 `classifier_target`.
+
+A custom `prompt` replaces upstream's instructions, but the verdict schema stays the
+same. The judge must answer with four fields: `escalate`; `category`, one of `none`,
+`repetition`, `false_progress`, `drift`, `desperation`, or `capability_gap`;
+`new_evidence`, whether this turn adds evidence the previous verdicts did not have;
+and `reason`. A reply that omits one is no verdict, so a prompt written for an
+earlier shunt release, which asked for only `escalate` and `reason`, needs updating.
 
 The six [per-call bounds](/reference/configuration/#per-call-bounds) go on
 `[models.router]`, and the three `gated_*` bounds are the ones that cap the held

@@ -47,7 +47,11 @@ re-picked:
 message, for clients that send no session id. `stage.tool_semantics` takes the same
 four lists as a stage router's
 [`[models.router.tool_semantics]`](/guides/stage-router/#the-vocabulary), under the
-same rules. The six [per-call bounds](/reference/configuration/#per-call-bounds) go
+same rules. `stage.capable_hold_turns` holds a tier for that many turns after the
+signals switch to it. Unlike the stage router's key of the same name, it applies in
+both directions: an upward switch holds the capable tier (`capable_hold`) and a
+downward one holds the efficient tier (`efficient_hold`). Under `user_turn`, a new
+user turn clears the hold. The six [per-call bounds](/reference/configuration/#per-call-bounds) go
 on `[models.router]`, not inside either sub-table.
 
 ## When the judge is not reached

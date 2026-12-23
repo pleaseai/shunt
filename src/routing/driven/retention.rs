@@ -99,8 +99,9 @@ pub(super) enum Policy {
     /// Recorded only from the two outcomes that show the tier libsy kept: a
     /// fall-open that served the retained tier (`retained`), and a judge
     /// verdict that set the tier and was served (`llm-classifier`). A stage
-    /// signal (`override`, `dimensions`, `capable_hold`, `ambiguous`) or the
-    /// picker's `fall_open` serves a tier without saying what is retained —
+    /// signal (`override`, `dimensions`, `capable_hold`, `efficient_hold`,
+    /// `ambiguous`) or the picker's `fall_open` serves a tier without saying
+    /// what is retained —
     /// libsy's stage router overwrites the judge's evidence with its own — so
     /// those leave the record unchanged. The record can therefore lag libsy's
     /// by the turns between two revealing outcomes; a probe in that gap answers

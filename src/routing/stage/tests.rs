@@ -111,6 +111,28 @@ fn confidence_is_reported_when_the_scorer_decided() {
     );
 }
 
+#[test]
+fn clean_production_is_decided_efficient_and_a_failed_edit_is_not() {
+    for (is_error, tier, source) in [
+        (false, StageTier::Efficient, DecisionSource::Dimensions),
+        (true, StageTier::Capable, DecisionSource::FallOpen),
+    ] {
+        let messages = json!([
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "a", "name": "Edit"}]},
+            {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": "a", "is_error": is_error}]},
+        ]);
+        let decision = decide(
+            &router(StageRouterPicker::CapableFirst),
+            Some(&messages),
+            false,
+        );
+
+        assert_eq!(decision.tier, tier, "is_error={is_error}");
+        assert_eq!(decision.source, StageSource::Scorer(source));
+    }
+}
+
 /// libsy asks for an LLM judge when the signals are weak. shunt runs none,
 /// so that request must resolve to the picker default rather than error.
 #[test]

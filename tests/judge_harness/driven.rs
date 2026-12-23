@@ -334,9 +334,13 @@ confirmations = 1
 
 /// The captured escalation verdict
 /// (`docs/notes/adr-0005-routing-live-captures.md`), in the same reply shape.
+/// The capture predates `category` and `new_evidence`, which libsy 0.5.0
+/// requires, so those two are filled in here.
 pub(crate) fn captured_escalation_reply(upstream_model: &str, escalate: bool) -> ResponseTemplate {
     let verdict = json!({
         "escalate": escalate,
+        "category": if escalate { "repetition" } else { "none" },
+        "new_evidence": escalate,
         "reason": "same ImportError 4 times while editing unrelated config files instead of addressing the missing import",
     });
     anthropic_text_reply(upstream_model, &verdict.to_string())

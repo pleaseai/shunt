@@ -119,6 +119,12 @@ made per consulted turn, against the first judge candidate, so a failure is not
 retried down `models.judge`: the turn is answered, the route source is
 `classifier_fail_open`, and the client still gets its `200`.
 
+In `custom` mode, and on a classifier-form [`[models.subagents]`](/guides/subagents/)
+overlay, a judge call that failed or was refused by `max_judge_calls` leaves nothing
+retained, even under `new_session` or `user_turn`: the session's next turn asks the
+judge again. An unparseable verdict is different. The judge did answer, so the
+default is retained like any other decision.
+
 ## Probes resolve without a judge
 
 A `count_tokens` request never consults one, charges no `max_judge_calls` budget,

@@ -244,8 +244,9 @@ pub struct EscalationClassifierConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct EscalationJudgeTable {
-    /// Consecutive escalate verdicts that latch the session. Above `1` needs a
-    /// session id, since the streak is kept per session.
+    /// Consecutive escalate verdicts that latch the session, each citing new
+    /// evidence in the same failure category. Above `1` needs a session id,
+    /// since the streak is kept per session.
     pub confirmations: u32,
     /// Trailing messages the judge sees on top of the task anchors.
     pub recent_turn_window: usize,
@@ -272,6 +273,7 @@ impl EscalationJudgeTable {
             confirmations: self.confirmations,
             recent_turn_window: self.recent_turn_window,
             window_message_chars: self.window_message_chars,
+            deescalation: None,
         }
     }
 

@@ -44,7 +44,10 @@ stage 테이블은 **`picker`를 받지 않습니다** — 그 티어는 classif
 `classifier.message_hash_fallback`은 세션 id를 보내지 않는 클라이언트를 위해 첫 사용자
 메시지를 해시해 티어를 유지합니다. `stage.tool_semantics`는 스테이지 라우터의
 [`[models.router.tool_semantics]`](/ko/guides/stage-router/#도구-어휘)와 같은 네 목록을
-받으며 규칙도 같습니다. 여섯 개 [호출당 한도](/ko/reference/configuration/#호출당-한도)는
+받으며 규칙도 같습니다. `stage.capable_hold_turns`는 신호가 티어를 바꾼 뒤 그 티어를 해당
+턴 수만큼 유지합니다. 스테이지 라우터의 같은 이름 키와 달리 양방향으로 적용됩니다. 위로
+바뀌면 강한 티어를(`capable_hold`), 아래로 바뀌면 효율 티어를(`efficient_hold`) 유지합니다.
+`user_turn`에서는 새 사용자 턴이 유지를 해제합니다. 여섯 개 [호출당 한도](/ko/reference/configuration/#호출당-한도)는
 두 하위 테이블이 아니라 `[models.router]`에 놓습니다.
 
 ## 판정 모델에 닿지 못할 때

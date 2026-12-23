@@ -42,7 +42,9 @@ stage 表**不接受 `picker`** —— 那个档位由 classifier 提供 —— 
 `classifier.message_hash_fallback` 为不发送会话 id 的客户端改用第一条用户消息的哈希来保留
 档位。`stage.tool_semantics` 接受与阶段路由器的
 [`[models.router.tool_semantics]`](/zh-cn/guides/stage-router/#工具词汇) 相同的四张列表,
-规则也相同。六个[每次调用的上限](/zh-cn/reference/configuration/#每次调用的上限)放在
+规则也相同。`stage.capable_hold_turns` 在信号切换档位之后,把新档位保持这么多回合。与阶段
+路由器的同名键不同,它对两个方向都生效:向上切换保持强力档位(`capable_hold`),向下切换保持
+高效档位(`efficient_hold`)。在 `user_turn` 下,新的用户回合会解除保持。六个[每次调用的上限](/zh-cn/reference/configuration/#每次调用的上限)放在
 `[models.router]` 上,而不是放进两张子表里。
 
 ## 够不到裁判时

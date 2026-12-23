@@ -753,6 +753,11 @@ Four points were left open in the proposed draft and decided on 2026-09-18:
   place of the unfinished body (`gated_error`). In the pooled refusal check
   that body is still left unjudged. The 256 KiB cap is unchanged, and client
   turns read error bodies as before, with no clock.
+- **2026-12-23 — the libsy dependency is the crates.io release `=0.5.0`.** §9
+  chose a git pin on upstream `main` because the published release exported only
+  the stage scorer. 0.5.0 publishes every crate and algorithm hosted here, so
+  the reason is gone. Bumps stay deliberate: the requirement is exact. What the
+  version changes in routing decisions is in `docs/routing-algorithms.md` §1.
 
 ### 10. Verification before code
 

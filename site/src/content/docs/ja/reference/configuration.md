@@ -873,8 +873,8 @@ policy = { type = "target_selector", selector = "/target" }
 #### `mode = "escalation"`
 
 `llm_classifier` の 3 つ目のモードは、各セッションを `weak_target` で始め、各ターンを
-留め置いて、**完成した**ターンをジャッジに判定させます。昇格の判定が `confirmations` 回
-続くとセッションが固定され、そのターンと以後のすべてのターンを `strong_target` が提供します。
+留め置いて、**完成した**ターンをジャッジに判定させます。同じ種類の失敗で昇格の判定が
+`confirmations` 回続くとセッションが固定され、そのターンと以後のすべてのターンを `strong_target` が提供します。
 [エスカレーションガイド](/ja/guides/escalation/)を参照してください。
 
 ```toml
@@ -905,7 +905,7 @@ confirmations = 2
 | `weak_target` | ✅ 必須 | 固定前に提供するモデル id。`classifier_target` と同じ id でも構いません |
 | `prompt` | パッケージのプロンプト | パッケージの軌跡ジャッジプロンプトを置き換えます |
 | `max_output_tokens` | `4096` | ジャッジ判定の完了トークン上限。最低でも `1` |
-| `escalation.confirmations` | `2` | 固定に必要な、連続した昇格判定の数。最低でも `1`。`1` より大きい値にはセッション id が必要です。ないと毎ターンが 0 から始まり、セッションはいつまでも固定されません |
+| `escalation.confirmations` | `2` | 固定に必要な、連続した昇格判定の数。各判定は同じ種類の失敗について新しい証拠を挙げる必要があります。最低でも `1`。`1` より大きい値にはセッション id が必要です。ないと毎ターンが 0 から始まり、セッションはいつまでも固定されません |
 | `escalation.recent_turn_window` | `28` | ジャッジに見せる直近のメッセージ数。最低でも `1` |
 | `escalation.window_message_chars` | `500` | そのウィンドウ内のメッセージごとの文字数上限。最低でも `50` |
 
@@ -957,7 +957,7 @@ confidence_threshold = 0.5
 | `stage.efficient_target` | ✅ 必須 | 効率的なティア |
 | `stage.confidence_threshold` | ✅ 必須 | 決定的なシグナルに必要な裏付けの度合い。`(0.0, 1.0]` |
 | `stage.recent_turn_window` | `3` | シグナルを計算する対象となる直近の tool result 数。最低でも `1` |
-| `stage.capable_hold_turns` | `0` | シグナル起因の昇格後に強力なティアを保持するターン数。shunt の既定は `0`、上流は `2` です |
+| `stage.capable_hold_turns` | `0` | シグナルがティアを切り替えたあと、そのティアを保持するターン数。両方向に働き、上への切り替え後はルートソース `capable_hold`、下への切り替え後は `efficient_hold` として報告されます。`classify_trigger = "user_turn"` では新しいユーザーターンが保持を解除します。shunt の既定は `0`、上流は `2` です |
 | `stage.tool_semantics` | — | [`[models.router.tool_semantics]`](#modelsroutertool_semanticsオプション) と同じ 4 つのリストで、規則も同じです |
 
 6 つの[呼び出しごとの上限](#呼び出しごとの上限)は、どちらのサブテーブルでもなく
@@ -1177,7 +1177,7 @@ libpython をリンクし、稼働中のゲートウェイは埋め込んだイ�
 `transformers`、`numpy`、`accelerate` を import できる必要があります。ビルド時に
 `PYO3_PYTHON` をそのインタープリター（3.10 以上、共有 libpython つき）に設定してください。
 設定しないと PyO3 は `PATH` で最初に見つけた `python3` を使います。さらにルーター
-チェックポイントも必要です。Switchyard v0.3.0 はチェックポイントもエクスポーターも
+チェックポイントも必要です。Switchyard v0.5.0 はチェックポイントもエクスポーターも
 エンコーダーのアセットも同梱していないので、互換のあるものを入手するか学習させるのは
 運用者の仕事です。どちらかが欠けていればゲートウェイは起動を拒否し、ホットリロードで同じ
 問題に当たればリロードを拒否して稼働中の設定をそのまま残します。

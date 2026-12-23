@@ -14,9 +14,13 @@
 //! against a table that is no longer configured.
 //!
 //! Because the algorithm's own fallback *is* the policy, shunt does not add
-//! one. libsy folds every call failure — a `400`, a timeout, an unparseable
-//! reply — into "no verdict", closes the cascade on
-//! `DefaultCategoryClassifier`, and stamps the evidence that says so. It makes
+//! one. In capability mode and on a composite entry libsy folds every call
+//! failure — a `400`, a timeout, an unparseable reply — into "no verdict",
+//! closes the cascade on its default, and stamps the evidence that says so. In
+//! custom mode only an unparseable reply takes that path: a call that failed
+//! ends the run with an error, [`drive`] serves the entry's fail-open target —
+//! the same default — and libsy retains nothing, so the session's next turn
+//! asks the judge again. It makes
 //! exactly one `CallModel` with the whole judge list, and shunt's `serve`
 //! dispatches to `call.models.first()` only, so a failed judge costs one call
 //! and no more.
@@ -35,7 +39,7 @@
 //! | `fail_open` | `util/llm_judge.rs` (`report_fail_open`), `llm_class.rs` (`capability_evidence`, invalid verdict) | [`RouteSource::DrivenFailOpen`] | [`RouteSource::DrivenFailOpen`] |
 //! | `fall_open` | `llm_class.rs` (`DefaultCategoryClassifier`), libsy's stage `FallOpen` | [`RouteSource::DrivenFailOpen`] | `Stage(tier, Scorer(FallOpen))` |
 //! | `llm-classifier` | `llm_class.rs` (`capability_evidence`, valid verdict), libsy's stage `SourceStamp` | [`RouteSource::Driven`] | `Stage(tier, Scorer(LlmClassifier))` |
-//! | `override` / `dimensions` / `ambiguous` / `capable_hold` | `util/stage.rs` | [`RouteSource::Driven`] | `Stage(tier, Scorer(…))` |
+//! | `override` / `dimensions` / `ambiguous` / `capable_hold` / `efficient_hold` / `pool_hold` | `util/stage.rs` | [`RouteSource::Driven`] | `Stage(tier, Scorer(…))` |
 //! | absent, or anything else | — | [`RouteSource::Driven`] | [`RouteSource::Driven`] |
 //!
 //! Two strings that look alike are not: upstream spells the

@@ -116,6 +116,12 @@ policy = { type = "target_selector", selector = "/target" }
 しません。ターンはそのまま応答され、ルートソースは `classifier_fail_open` で、クライアントは
 変わらず `200` を受け取ります。
 
+`custom` モードと classifier 形式の [`[models.subagents]`](/ja/guides/subagents/)
+オーバーレイでは、ジャッジ呼び出しが失敗するか `max_judge_calls` に拒否されると、
+`new_session` や `user_turn` でも何も保持しません。セッションの次のターンがジャッジに
+もう一度尋ねます。解釈できない判定は別です。ジャッジは答えているので、既定値が他の決定と
+同じように保持されます。
+
 ## プローブはジャッジなしで解決します
 
 `count_tokens` リクエストがジャッジを呼ぶことはなく、`max_judge_calls` の予算も使わず、

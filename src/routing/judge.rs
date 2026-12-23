@@ -24,15 +24,15 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use switchyard_libsy::{
-    drive, Algorithm, Classifier, ClassifyTrigger, Driver, LibsyError, LlmClassifierConfig,
-    LlmTaskClassifier, Result as LibsyResult, RoutingOutcome, RuntimeModels, State,
-    TaskClassifierConfig,
+    drive, Algorithm, CapabilityJudgeConfig, Classifier, ClassifyTrigger, Driver, LibsyError,
+    LlmCapabilityConfig, LlmClassifierConfig, LlmTaskClassifier, Result as LibsyResult,
+    RoutingOutcome, RuntimeModels, State, TaskClassifierConfig,
 };
 use switchyard_protocol::{Category, ModelId, Request};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
 use crate::config::{StageClassifierConfig, StageRouterConfig};
-use crate::routing::serve::{judge_call, AdmittedContext, JudgeFailure};
+use crate::routing::serve::{judge_call, model_call, AdmittedContext, JudgeFailure};
 use crate::routing::stage::StageTier;
 use crate::server::AppState;
 
@@ -137,7 +137,11 @@ pub(crate) async fn consult(
     let outcome = tokio::time::timeout(
         bounds.judge_timeout + Duration::from_secs(1),
         drive(algorithm, neutral, models, |call| {
-            judge_call(state.clone(), admitted, call, bounds, &failure)
+            let failure = &failure;
+            async move {
+                let call = model_call(call)?;
+                judge_call(state.clone(), admitted, call, bounds, failure).await
+            }
         }),
     )
     .await;
@@ -181,7 +185,10 @@ impl JudgeOnly {
         Ok(Self {
             classifier: LlmTaskClassifier::new(LlmClassifierConfig::Capability {
                 config: TaskClassifierConfig {
-                    base_threshold: classifier.base_threshold,
+                    judge: CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
+                        base_threshold: classifier.base_threshold,
+                        ..LlmCapabilityConfig::default()
+                    }),
                     // Every request, so libsy keeps no session state of its
                     // own: shunt's pin store already decides when a session
                     // re-consults, and two memories with different lifetimes

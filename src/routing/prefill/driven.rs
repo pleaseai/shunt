@@ -192,10 +192,7 @@ pub fn messages_from_body(messages: &Value) -> Vec<Message> {
                 "assistant" => Role::Assistant,
                 _ => return None,
             };
-            Some(Message {
-                role,
-                content: content_blocks(message.get("content")?),
-            })
+            Some(Message::new(role, content_blocks(message.get("content")?)))
         })
         .collect()
 }

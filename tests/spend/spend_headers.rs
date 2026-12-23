@@ -450,7 +450,7 @@ async fn a_replayed_gated_turn_reports_the_principals_own_cap() {
     let _env = env().await;
     let anth = MockServer::start().await;
     mount(&anth, WEAK_MODEL, sse_reply(WEAK_MODEL, "WEAK-ANSWER"), 1).await;
-    let verdict = json!({"escalate": false, "reason": "progressing"}).to_string();
+    let verdict = json!({"escalate": false, "category": "none", "new_evidence": false, "reason": "progressing"}).to_string();
     mount(&anth, JUDGE_MODEL, json_reply(JUDGE_MODEL, &verdict), 1).await;
     mount(&anth, STRONG_MODEL, sse_reply(STRONG_MODEL, "STRONG"), 0).await;
     let resp = failing_responses().await;

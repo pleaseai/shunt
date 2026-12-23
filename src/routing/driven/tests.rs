@@ -145,6 +145,14 @@ fn the_evidence_table_maps_every_source_libsy_writes() {
                 StageSource::Scorer(DecisionSource::CapableHold),
             ),
         ),
+        (
+            Some("efficient_hold"),
+            "efficient-alias",
+            RouteSource::Stage(
+                StageTier::Efficient,
+                StageSource::Scorer(DecisionSource::EfficientHold),
+            ),
+        ),
         // Not a `DecisionSource`, so it stays the classifier reading even here.
         (
             Some("retained"),

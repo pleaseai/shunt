@@ -104,6 +104,11 @@ policy = { type = "target_selector", selector = "/target" }
 裁判候选,因此失败不会沿着 `models.judge` 逐个重试。该回合照常作答,路由来源为
 `classifier_fail_open`,客户端依旧拿到 `200`。
 
+在 `custom` 模式以及 classifier 形态的 [`[models.subagents]`](/zh-cn/guides/subagents/)
+覆盖层中,裁判调用失败或被 `max_judge_calls` 拒绝时,即使是 `new_session` 或 `user_turn`
+也不保留任何结果:该会话的下一轮会再次询问裁判。无法解析的判定则不同:裁判确实作答了,
+所以默认目标会像其他决定一样被保留。
+
 ## 探测无需裁判即可解析
 
 `count_tokens` 请求从不咨询裁判,不消耗 `max_judge_calls` 预算,也不改变任何会话状态。在

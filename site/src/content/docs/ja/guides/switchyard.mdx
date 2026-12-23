@@ -13,7 +13,7 @@ shunt の[ステージルーター](/ja/guides/stage-router/)は独自のスコ�
 コストがかかったのか。各アルゴリズムが 1 ターンをどう判定するかは、そのアルゴリズムの
 ページにあります — [ルーティングの概要](/ja/guides/routing/)から始めてください。
 
-[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/3ddea9d30174ad835cf505a93617ba251c8eb8dd/crates/libsy
+[libsy]: https://github.com/NVIDIA-NeMo/Switchyard/tree/v0.5.0/crates/libsy
 [sy]: https://github.com/NVIDIA-NeMo/Switchyard
 
 ## shunt が取り込んだもの
@@ -26,7 +26,7 @@ Switchyard はゲートウェイ一式を提供します。プロキシサーバ
 
 | Switchyard コンポーネント | shunt では |
 | :-- | :-- |
-| `switchyard-libsy` ステージスコアラー | **使用** — アップストリーム `main` のレビュー済みリビジョンに固定 |
+| `switchyard-libsy` ステージスコアラー | **使用** — ちょうど `0.5.0` に固定 |
 | `switchyard-protocol` | libsy の依存として入るのみ。shunt は `Request` を組み立てない |
 | `switchyard-translation` | **ルーティング境界でのみ使用** — ジャッジのリクエストとその応答における中立 ⇄ Anthropic の変換。Anthropic → Responses のワイヤ変換は引き続き shunt 自身の `src/model/responses_request.rs` |
 | `switchyard-server` | **不使用** — shunt 自身がサーバー |
@@ -40,15 +40,13 @@ Switchyard はゲートウェイ一式を提供します。プロキシサーバ
 libsy の `ToolSignals` 構造体を直接埋め、`pick_tier` を呼びます。その構造体の全
 フィールドが `pub` なので、あいだに変換層は入りません。
 
-依存は crates.io のリリースではなく、アップストリーム `main` の**不変リビジョンに
-張った git ピン**で、`branch` キーを持たず `rev` だけを持ちます — shunt の
-`tungstenite` ピン 2 つと同じ形です。したがってバージョンを上げる行為はレビューされた
-diff であり、無関係な `cargo update` にできることではありません。`0.2.0` が唯一の公開
-リリースで、`main` はすでに乖離しています。ステージスコアリングより先のアルゴリズム —
-advisor gate、composite ルーティング、サブエージェントルーティング、tool semantics、
-handoff note — は `main` にしかありません。API を確認するときは、レジストリのソース
-でも動き続ける GitHub のデフォルトブランチでもなく、cargo が解決したチェックアウトを
-読んでください。
+依存は crates.io のリリースに対する**厳密なバージョンピン** `=0.5.0` で、shunt が使う他の
+Switchyard クレイトも同じバージョンです。アップストリームはマイナーバージョン間でも API と
+ルーティング判定を変えるので、バージョンを上げる行為はレビューされた diff であり、無関係な
+`cargo update` にできることではありません。0.5.0 より前は、アップストリーム `main` への git
+ピンでした。公開リリースがステージスコアラーしかエクスポートしていなかったためです。API を
+確認するときは、動き続ける GitHub のデフォルトブランチではなく、cargo が解決したレジストリの
+ソースか `v0.5.0` タグを読んでください。
 
 ### 学習済みプリフィルルーター
 
@@ -191,10 +189,14 @@ shunt のツリーにありました。リンクされるかどうかの結果�
 3 つ増えました。クレイト本体と `async-stream`、`async-stream-impl` です。
 `switchyard-protocol` は libsy 自身の依存としてすでにツリーにありました。
 
+`0.5.0` へ上げたことで、ロックのエントリは **54** 増えました（495 → 549）。大半は、libsy が
+新たに依存するアップストリームのクレイト `switchyard-costs` と `switchyard-observability` に
+伴うものです。上のバイナリの確認は、このバージョンではやり直していません。
+
 ## クレジット
 
 `switchyard-libsy` は Apache-2.0、© NVIDIA Corporation です。shunt はそのステージ
 スコアラーを未改変で使用しています。断った各機能とその理由を含む shunt 側の設計記録は
 [ADR-0004](https://github.com/pleaseai/shunt/blob/main/.please/docs/decisions/0004-content-aware-stage-router.md)
-であり、リリースではなくアップストリーム `main` をピンした判断は
+であり、アップストリームの残りのアルゴリズムもホストするという判断は
 [ADR-0005](https://github.com/pleaseai/shunt/blob/main/.please/docs/decisions/0005-routing-algorithm-extensions.md)です。
