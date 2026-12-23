@@ -34,12 +34,13 @@ pub use router::{
     AdvisorGateTrigger, AdvisorRouterConfig, AutoRouterConfig, CallBounds,
     CapabilityClassifierConfig, ClassifierPolicy, ClassifyTrigger, CompositeClassifierConfig,
     CompositeRouterConfig, CompositeStageConfig, CompositeTrigger, CustomClassifierConfig,
-    EscalationClassifierConfig, EscalationJudgeTable, HandoffNotesConfig, LlmClassifierConfig,
-    PrefillRouterConfig, RandomAffinity, RandomRouterConfig, RouterConfig, StageClassifierConfig,
-    StageRouterConfig, StageRouterPicker, ToolSemanticsConfig, DEFAULT_BASE_THRESHOLD,
-    DEFAULT_CONFIDENCE_THRESHOLD, DEFAULT_DEESCALATE_THRESHOLD, DEFAULT_GATED_IDLE_MS,
-    DEFAULT_GATED_MAX_BYTES, DEFAULT_GATED_MAX_DURATION_MS, DEFAULT_JUDGE_MAX_RESPONSE_BYTES,
-    DEFAULT_JUDGE_TIMEOUT_MS, DEFAULT_MAX_JUDGE_CALLS, DEFAULT_MAX_OUTPUT_TOKENS,
+    DeescalationTable, EscalationClassifierConfig, EscalationJudgeTable, HandoffNotesConfig,
+    LlmClassifierConfig, PrefillRouterConfig, RandomAffinity, RandomRouterConfig, RouterConfig,
+    StageClassifierConfig, StageRouterConfig, StageRouterPicker, ToolSemanticsConfig,
+    DEFAULT_BASE_THRESHOLD, DEFAULT_CONFIDENCE_THRESHOLD, DEFAULT_DEESCALATE_THRESHOLD,
+    DEFAULT_GATED_IDLE_MS, DEFAULT_GATED_MAX_BYTES, DEFAULT_GATED_MAX_DURATION_MS,
+    DEFAULT_JUDGE_MAX_RESPONSE_BYTES, DEFAULT_JUDGE_TIMEOUT_MS, DEFAULT_MAX_JUDGE_CALLS,
+    DEFAULT_MAX_OUTPUT_TOKENS,
 };
 pub use secrets::Secret;
 pub use session::GatewaySessionConfig;

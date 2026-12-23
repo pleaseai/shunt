@@ -252,6 +252,42 @@ pub struct EscalationJudgeTable {
     pub recent_turn_window: usize,
     /// Per-message character cap inside that window.
     pub window_message_chars: usize,
+    /// `[models.router.escalation.deescalation]` — the return policy. `None`
+    /// keeps an escalated session on the strong tier for good.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deescalation: Option<DeescalationTable>,
+}
+
+/// `[models.router.escalation.deescalation]`: when an escalated session goes
+/// back to the weak tier. Upstream's names and defaults, in shunt's own type
+/// for the reason [`EscalationJudgeTable`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeescalationTable {
+    /// The strong turn from which the judge may release the session, counting
+    /// the escalating turn as the first. Earlier strong turns stream live.
+    pub strong_min_calls: u32,
+    /// Strong turns after which the session returns without a verdict. Omitted
+    /// means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strong_max_calls: Option<u32>,
+    /// Consecutive release verdicts that return the session.
+    pub confirmations: u32,
+    /// Weak turns served without judging after `strong_max_calls` returned the
+    /// session.
+    #[serde(default)]
+    pub weak_cooldown_calls: u32,
+}
+
+impl DeescalationTable {
+    fn to_libsy(self) -> switchyard_libsy::DeescalationConfig {
+        switchyard_libsy::DeescalationConfig {
+            strong_min_calls: self.strong_min_calls,
+            strong_max_calls: self.strong_max_calls,
+            confirmations: self.confirmations,
+            weak_cooldown_calls: self.weak_cooldown_calls,
+        }
+    }
 }
 
 impl Default for EscalationJudgeTable {
@@ -260,20 +296,22 @@ impl Default for EscalationJudgeTable {
             confirmations: 2,
             recent_turn_window: 28,
             window_message_chars: 500,
+            deescalation: None,
         }
     }
 }
 
 impl EscalationJudgeTable {
     /// libsy's own settings. Its constructor is what validates them (`0`
-    /// confirmations, an empty window, a sub-50 character cap), so a bad value
+    /// confirmations, an empty window, a sub-50 character cap, a return policy
+    /// that could never release), so a bad value
     /// fails `shunt check` quoting upstream's message.
     pub fn to_libsy(self) -> switchyard_libsy::EscalationJudgeConfig {
         switchyard_libsy::EscalationJudgeConfig {
             confirmations: self.confirmations,
             recent_turn_window: self.recent_turn_window,
             window_message_chars: self.window_message_chars,
-            deescalation: None,
+            deescalation: self.deescalation.map(DeescalationTable::to_libsy),
         }
     }
 

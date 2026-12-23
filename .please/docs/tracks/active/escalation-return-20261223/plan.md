@@ -59,7 +59,7 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Tasks
 
-- [ ] T001 Accept and validate the return policy (file: src/config/router/classifier.rs) [FR-1, FR-2, FR-3, AC-002, AC-003]
+- [x] T001 Accept and validate the return policy (file: src/config/router/classifier.rs) [FR-1, FR-2, FR-3, AC-002, AC-003]
   Validation: a config with the table loads and round-trips through `shunt check`; a missing or zero `strong_min_calls` or `confirmations`, and a `strong_max_calls` below `strong_min_calls`, are refused with the key named; a config without the table serializes as before.
   Method: `cargo test --lib config::router`
 - [ ] T002 Serve judged strong turns and release the session (depends on T001) (file: src/routing/driven/gated.rs) [FR-4, FR-5, FR-8, FR-9, NFR-1, NFR-2, AC-001, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-015, AC-016, AC-018, AC-022]
@@ -120,7 +120,8 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Progress
 
-- [ ] T001
+- [x] (2026-12-23 14:17 KST) T001
+  Evidence: `cargo test --lib config::router` → 44 passed; `shunt check` accepts a valid table and refuses zero, missing, and too-low values with the key named
 - [ ] T002
 - [ ] T003
 - [ ] T004
