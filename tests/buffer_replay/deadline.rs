@@ -39,6 +39,24 @@ judge_timeout_ms = 2000
 /// One call's answer: its text after a delay in milliseconds, or never.
 type Reply = Option<(u64, &'static str)>;
 
+/// A judge reply that moves the session to the strong tier.
+const ESCALATE: &str =
+    r#"{"escalate": true, "category": "repetition", "new_evidence": true, "reason": "stuck"}"#;
+
+/// Appended to [`ROUTER`]: the third strong turn is the last one, and three judge
+/// calls make the drive 17 s.
+const RETURN_POLICY: &str = r#"
+max_judge_calls = 3
+
+[escalation]
+confirmations = 1
+
+[escalation.deescalation]
+strong_min_calls = 2
+strong_max_calls = 3
+confirmations = 1
+"#;
+
 /// An Anthropic upstream that answers its calls with `replies`, in order.
 async fn upstream(replies: &'static [Reply]) -> (String, Arc<AtomicUsize>) {
     let calls = Arc::new(AtomicUsize::new(0));
@@ -128,6 +146,13 @@ async fn queued_turn(
     second.await.unwrap()
 }
 
+/// One turn with nothing ahead of it.
+async fn turn(gateway: &Arc<TestGateway>) -> reqwest::Response {
+    let sent = send(gateway);
+    run_until(|| sent.is_finished()).await;
+    sent.await.unwrap()
+}
+
 async fn served_text(response: reqwest::Response) -> String {
     let message: Value = response.json().await.expect("one JSON message");
     message["content"][0]["text"].as_str().unwrap().to_string()
@@ -173,4 +198,50 @@ async fn a_queued_turn_whose_deadline_ends_in_the_judge_is_served() {
     drop(guard);
     let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
     assert_eq!(logs.matches(r#"outcome="timeout""#).count(), 2, "{logs}");
+}
+
+/// A held strong turn is served the same way, and libsy still counts it: it is
+/// the third and last strong turn, so the next one starts on the weak tier.
+#[tokio::test(start_paused = true)]
+async fn a_queued_strong_turn_is_served_and_counted() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let _env = env().await;
+    let (_guard, logs) = set_default_buffered();
+    let (weak, weak_calls) = upstream(&[Some((0, "WEAK")), Some((0, "AFTER"))]).await;
+    let (strong, strong_calls) = upstream(&[
+        Some((0, "ESCALATED")),
+        Some((9500, "FIRST")),
+        Some((4000, "SECOND")),
+    ])
+    .await;
+    let (judge, _) = upstream(&[Some((0, ESCALATE)), None, None, None]).await;
+    let tiers = Tiers {
+        strong,
+        weak,
+        responses: judge.clone(),
+        judge,
+    };
+    let router = format!("{ROUTER}{RETURN_POLICY}");
+    let gateway = Arc::new(start_gateway(gated_config(&tiers, &router)).await);
+    assert_eq!(turn(&gateway).await.status(), StatusCode::OK);
+    assert_eq!(
+        weak_calls.load(Ordering::SeqCst),
+        1,
+        "judged, then escalated"
+    );
+
+    let response = queued_turn(&gateway, &logs, &strong_calls, 2).await;
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        header(&response, "x-gateway-route-source"),
+        "classifier_fail_open"
+    );
+    assert_eq!(header(&response, "x-gateway-routed-model"), "capable-alias");
+    assert_eq!(served_text(response).await, "SECOND");
+    let after = turn(&gateway).await;
+    assert_eq!(header(&after, "x-gateway-routed-model"), "efficient-alias");
+    assert_eq!(served_text(after).await, "AFTER");
 }
