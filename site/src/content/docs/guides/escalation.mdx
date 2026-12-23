@@ -116,10 +116,12 @@ Before you turn it on:
   stream live, but an agent with allowance left can still escalate or release the
   shared session. When none has any left, only `strong_max_calls` returns it, so
   set that too.
-- **It needs a session id.** Without one nothing is remembered between turns, and
-  the policy has no effect.
+- **It needs a session id.** Without one nothing is remembered between turns, so
+  no strong turn is judged and nothing returns; only the judge prompt change
+  below still applies.
 - **The judge gets extra instructions.** With the policy on, upstream's rules for
-  judging a strong turn are appended to the prompt, a custom `prompt` included.
+  judging a strong turn are appended to the prompt of every judge call, on weak
+  and strong turns alike, a custom `prompt` included.
 
 A strong turn whose judge fails is still served and counted, and restarts the run
 of release verdicts. A held strong turn that is cut off is replaced by a live
