@@ -54,19 +54,19 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Tasks
 
-- [ ] T001 Accept and validate the two keys on a stage router (file: src/config/router/stage.rs) [FR-1, FR-10, AC-014, AC-015, AC-016]
+- [x] T001 Accept and validate the two keys on a stage router (file: src/config/router/stage.rs) [FR-1, FR-10, AC-014, AC-015, AC-016]
   Validation: both keys load on `stage_router`; a limit below 1, NaN, or infinite, a limit without `cache_aware = true`, and either key on a composite or auto router are refused with a message naming the key; a config without the keys is written back without them; changing either key starts a session's routing state afresh.
   Method: `cargo test --lib config::` and `cargo test --lib routing::stage`
-- [ ] T002 Record bounded usage history for sessions on a `cache_aware` router (depends on T001) (file: src/routing/stage/store.rs) [FR-5, NFR-1, NFR-2, NFR-3, NFR-4, AC-006, AC-007]
+- [x] T002 Record bounded usage history for sessions on a `cache_aware` router (depends on T001) (file: src/routing/stage/store.rs) [FR-5, NFR-1, NFR-2, NFR-3, NFR-4, AC-006, AC-007]
   Validation: streamed and non-streamed responses are recorded with spend tracking on and off, and reach the client byte for byte; parent and child agents have separate records; a token count, a cut stream, a failed or failover answer, and a router without `cache_aware` record nothing; expiry and eviction drop the records; after a stay far longer than the cap, the other tier's returns are still there; a response that ends after its pin expired or was replaced records nothing; the records hold only tiers and numbers.
   Method: `cargo test --lib routing::stage`, `cargo test --lib stream_metrics`, and an integration test through a mock upstream
-- [ ] T003 Keep the session on its tier when the scorer's move costs too much (depends on T002) (file: src/routing/stage/store/decide.rs) [FR-2, FR-3, FR-4, FR-6, FR-7, FR-8, FR-9, NFR-1, AC-001, AC-002, AC-003, AC-005, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013]
+- [x] T003 Keep the session on its tier when the scorer's move costs too much (depends on T002) (file: src/routing/stage/store/decide.rs) [FR-2, FR-3, FR-4, FR-6, FR-7, FR-8, FR-9, NFR-1, AC-001, AC-002, AC-003, AC-005, AC-008, AC-009, AC-010, AC-011, AC-012, AC-013]
   Validation: with a real history, a move over the limit is served by the current tier with source `cache_stay` in the header and metrics, in both directions; a move at the limit, one that costs no more than staying, one a hard signal forces, and one without history, price, or session id go through; a price override changes the result; a history with no cache reads never blocks through a division by zero; a blocked move arms no hold, adds no note, and counts no flip; a token count names the same tier as the real turn.
   Method: `cargo test --lib routing::stage` and `cargo test --test stage_router`
-- [ ] T004 Apply the same check to a judge verdict (depends on T003) (file: src/proxy/failover.rs) [FR-3, AC-004]
+- [x] T004 Apply the same check to a judge verdict (depends on T003) (file: src/proxy/failover.rs) [FR-3, AC-004]
   Validation: a verdict for the other tier over the limit leaves the turn on the current tier with source `cache_stay`, and still counts as a judge call; the next turn starts from the tier that served; a verdict within the limit moves as before.
   Method: `cargo test --test router_judge`
-- [ ] T005 Record the decision and document the check (depends on T003) (depends on T004) (file: site/src/content/docs/guides/stage-router.mdx) [FR-11, FR-12]
+- [x] T005 Record the decision and document the check (depends on T003) (depends on T004) (file: site/src/content/docs/guides/stage-router.mdx) [FR-11, FR-12]
   Validation: ADR-0005 has a dated amendment with the approach and the two rejected ones; the stage router guide, configuration reference, and metrics guide, each with its ko, ja, and zh-cn copy, and the notes under `docs/` state the keys, defaults, `cache_stay`, the sample counts, and every behavior the spec's Assumptions section says is documented.
   Method: `bun run build` in `site/`, then search every listed page for `max_cache_penalty` or `cache_stay`
 
@@ -108,9 +108,31 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Progress
 
+- [x] (2026-12-24 03:34 KST) T001 Accept and validate the two keys on a stage router
+  Evidence: `cargo test --lib config::` → 519 passed; `cargo test --lib routing::stage` → 105 passed; clippy `-D warnings` exit 0; full workspace suite 5095 passed, 2 failed (both `tests/responses_chain_stream.rs`, #614), 2 ignored; commit 9da94c68
+- [x] (2026-12-24 04:46 KST) T002 Record bounded usage history for sessions on a `cache_aware` router
+  Evidence: `cargo test --lib -- routing::stage stream_metrics cache_history` → 230 passed; `cargo test --test stage_cache_history` → 1 passed; clippy `-D warnings` exit 0 with default and all features; full workspace suite 5125 passed, 3 failed (all `tests/responses_chain_stream.rs`, #614), 2 ignored; commit 39aebae2
+- [x] (2026-12-24 05:56 KST) T003 Keep the session on its tier when the scorer's move costs too much
+  Evidence: `cargo test --lib routing::stage` → 138 passed; `cargo test --test stage_router` → 12 passed; clippy `-D warnings` exit 0 with default and all features; full workspace suite 5151 passed, 2 failed (both `tests/responses_chain_stream.rs`, #614), 2 ignored; commit fec21b37
+- [x] (2026-12-24 06:17 KST) T004 Apply the same check to a judge verdict
+  Evidence: `cargo test --test router_judge` → 17 passed; `cargo test --lib routing::stage` → 138 passed; `cargo test --test stage_router` → 12 passed; clippy `-D warnings` exit 0 with default and all features; full workspace suite 5154 passed, 3 failed (all `tests/responses_chain_stream.rs`, #614), 2 ignored; commit 73fb2a3f. Also touched `src/routing/stage.rs` and `src/routing/stage/store.rs` for the store method, and moved shared test helpers to `tests/stage_router/cache_support.rs`
+- [x] (2026-12-24 06:26 KST) T005 Record the decision and document the check
+  Evidence: `bun run build` in `site/` → 225 pages, exit 0; `bun run lint:docs` → 134 files clean; every listed page contains `max_cache_penalty` or `cache_stay`; all fragment links on the 12 changed built pages resolve; no new literal `**` in them; commit 31528b03. No cargo command was run, because the change is documentation only
+
 ## Decision Log
 
 - 2026-12-24: List prices apply to subscription accounts too. The check is opt-in, and quota cost is not measurable per call.
 - 2026-12-24: A limit without `cache_aware = true` is refused at load, unlike upstream, because it would do nothing.
+- 2026-12-24: A streamed answer is recorded only after `message_stop`, and an answer that reports zero output tokens is never recorded. The translators close a turn with zero output and an estimated input when the upstream never sent its usage.
+- 2026-12-24: Whether a pin has expired is not checked when a usage record is written. A pin past its TTL but not yet swept still takes the record, but no reader can see it: reads skip expired pins, and the next commit starts a new history.
+- 2026-12-24: The comparison is written on amounts (`switch > max(stay, limit × same_usage)`, with a small relative tolerance) instead of a ratio, so a free destination cannot divide by zero and a move exactly at the limit is allowed.
+- 2026-12-24: When the newest record is not from the pinned tier, there is no estimate and the move goes through. The pinned tier's last answer went unrecorded, so its cache state is unknown.
+- 2026-12-24: A blocked move is a stayed turn with its own `cache_stay` source, which does not count as signal evidence.
 
 ## Surprises & Discoveries
+
+- 2026-12-24: The translated adapters (Responses, Cursor, Antigravity) send `cache_read_input_tokens: 0` when the upstream reported no cache count. For those tiers "not reported" is recorded as an explicit zero, which T003 must not read as a cold cache.
+- 2026-12-24: What a false zero from a translated adapter does to the check: on the current tier it makes staying look uncached, so the check blocks too little; on the destination it makes the return look fully uncached, so the check can block too much.
+- 2026-12-24: The predictor needs at least three calls per model, and two earlier stays or returns that match the move. A session's first moves between tiers are therefore never blocked.
+- 2026-12-24: A blocked verdict leaves the session on the picker's default tier, so the next undecided turn asks the judge again until `max_judge_calls` is spent. A verdict that is followed pins the other tier, and later undecided turns are then `sticky` without a judge call.
+- 2026-12-24: The first visit to a tier and the first two returns to it always go through, because the first visit is not a sample for the predictor. The guide states the count this way.
