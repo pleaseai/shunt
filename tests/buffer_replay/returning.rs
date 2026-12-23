@@ -3,6 +3,8 @@
 //! strong turns are held and judged, and it returns to the weak tier on a
 //! confirmed release or at the hard limit.
 
+use std::time::Duration;
+
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 use wiremock::{MockServer, ResponseTemplate};
@@ -72,8 +74,13 @@ fn escalates() -> Turn {
 }
 
 fn router(policy: &str) -> String {
+    router_with("", policy)
+}
+
+/// [`router`] with extra `keys` on the router table itself.
+fn router_with(keys: &str, policy: &str) -> String {
     format!(
-        "{}\n[escalation]\nconfirmations = 1\n\n[escalation.deescalation]\n{policy}",
+        "{}{keys}\n[escalation]\nconfirmations = 1\n\n[escalation.deescalation]\n{policy}",
         escalation_router(WEAK)
     )
 }
@@ -255,6 +262,65 @@ async fn an_upstream_error_on_a_held_strong_turn_names_the_strong_target() {
             escalates(),
             refused,
             turn(STRONG, "escalation_strong").judge(needs_strong()),
+        ],
+    )
+    .await;
+}
+
+/// A strong turn whose judge fails, times out, or answers without a verdict is
+/// served whole. It is counted — turn 5 is the fifth and last strong turn — and
+/// it restarts the release streak: turns 2 and 4 are not two in a row.
+///
+/// Non-vacuity: answer the strong turn's judge with `judge_call` and the first
+/// two failures go red on turn 3's tier.
+#[tokio::test]
+async fn a_strong_turn_whose_judge_fails_is_served_counted_and_restarts_the_streak() {
+    let failures = [
+        ("refused", ResponseTemplate::new(400)),
+        ("late", weak_is_enough().set_delay(Duration::from_secs(1))),
+        ("unusable", judge_text("no idea")),
+    ];
+    for (name, failure) in failures {
+        eprintln!("judge reply: {name}");
+        for stream in [true, false] {
+            assert_turns(
+                &router("strong_min_calls = 2\nstrong_max_calls = 5\nconfirmations = 2\n"),
+                stream,
+                vec![
+                    escalates(),
+                    turn(STRONG, "escalation_strong").judge(weak_is_enough()),
+                    turn(STRONG, "classifier_fail_open").judge(failure.clone()),
+                    turn(STRONG, "escalation_strong").judge(weak_is_enough()),
+                    turn(STRONG, "classifier_fail_open").judge(failure.clone()),
+                    turn(WEAK, "escalation_weak").judge(weak_is_enough()),
+                ],
+            )
+            .await;
+        }
+    }
+}
+
+/// With the judge allowance spent, a strong turn that is due for judging calls
+/// the strong tier once and streams live, and the hard limit still returns the
+/// session. A cut strong reply shows the turn is live: its partial text reaches
+/// the client, where a held turn would have been replaced by the weak answer.
+///
+/// Non-vacuity: hold the turn anyway (`FirstCall::StrongHeld`) and turn 2 goes
+/// red on its source.
+#[tokio::test]
+async fn a_spent_allowance_streams_strong_turns_live_until_the_hard_limit() {
+    let cut = || sse_reply(anthropic_sse_truncated(CAPABLE_UPSTREAM_MODEL, "STRONG"));
+    assert_turns(
+        &router_with(
+            "max_judge_calls = 1\n",
+            "strong_min_calls = 2\nstrong_max_calls = 3\nconfirmations = 1\n",
+        ),
+        true,
+        vec![
+            escalates(),
+            turn(STRONG, "escalation_latch").strong(cut()),
+            turn(STRONG, "escalation_latch"),
+            turn(WEAK, "classifier_fail_open"),
         ],
     )
     .await;

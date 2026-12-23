@@ -20,7 +20,10 @@ use serde_json::json;
 use switchyard_libsy::{OutcomeMetadata, RoutingOutcome};
 use switchyard_protocol::{text_response, LlmResponse, ModelId, Request, Response};
 
-use super::{decide, gated_deadline, read_evidence, GatedDecision, JudgeReading};
+use super::{
+    decide, gated_deadline, read_evidence, FirstCall, GatedCapture, GatedDecision, JudgeReading,
+    RetainedTurn,
+};
 use crate::config::{CallBounds, RouterConfig};
 use crate::routing::context::RouterContext;
 use crate::routing::driven::drive::DriveNotes;
@@ -132,7 +135,7 @@ fn every_row_of_the_evidence_map_reads_as_documented() {
     ];
     for (kind, served, evidence, source, reading) in rows {
         assert_eq!(
-            read_evidence(kind, false, served, evidence.as_ref()),
+            read_evidence(kind, FirstCall::Weak, served, evidence.as_ref()),
             (source, reading),
             "{kind:?}, served={served}, evidence={evidence:?}"
         );
@@ -146,14 +149,24 @@ fn a_served_strong_turn_reads_as_escalation_strong() {
     for verdict in ["retain", "pending", "deescalate"] {
         let evidence = json!({"source": "escalation", "verdict": verdict});
         assert_eq!(
-            read_evidence(GatedKind::Escalation, true, true, Some(&evidence)),
+            read_evidence(
+                GatedKind::Escalation,
+                FirstCall::StrongHeld,
+                true,
+                Some(&evidence)
+            ),
             (RouteSource::EscalationStrong, JudgeReading::Decided),
             "{verdict}"
         );
     }
     let evidence = json!({"source": "fail_open"});
     assert_eq!(
-        read_evidence(GatedKind::Escalation, true, true, Some(&evidence)),
+        read_evidence(
+            GatedKind::Escalation,
+            FirstCall::StrongHeld,
+            true,
+            Some(&evidence)
+        ),
         (RouteSource::DrivenFailOpen, JudgeReading::FromNotes)
     );
 }
@@ -326,7 +339,7 @@ fn every_decide_failure_carries_the_failed_judge_outcome() {
                 &entry,
                 GatedKind::Advisor,
                 outcome,
-                false,
+                FirstCall::Weak,
                 None,
                 notes,
                 &hints,
@@ -339,4 +352,83 @@ fn every_decide_failure_carries_the_failed_judge_outcome() {
             assert_eq!(judge_outcome, recorded, "{expected}");
         }
     }
+}
+
+/// Another turn of the session took the last judge call while this strong turn
+/// was held: the completed turn is still served, as a fail-open, while the same
+/// outcome for a turn that was never held is dispatched live.
+#[test]
+fn a_strong_turn_refused_its_judge_call_is_served_if_held_and_live_if_not() {
+    let entry = entry(
+        r#"
+        type = "llm_classifier"
+        mode = "escalation"
+        classifier_target = "judge"
+        strong_target = "strong"
+        weak_target = "weak"
+        "#,
+    );
+    let headers = HeaderMap::new();
+    let hints = RouterContext::from_headers(&headers);
+    let notes = DriveNotes::default();
+    notes.refuse_budget();
+    let decide = |first, captured| {
+        let outcome = advisor_outcome(Some("strong"), true, Some(json!({"source": "fail_open"})));
+        decide(
+            &entry,
+            GatedKind::Escalation,
+            outcome,
+            first,
+            captured,
+            &notes,
+            &hints,
+        )
+    };
+    let turn = GatedCapture::Retained(RetainedTurn {
+        status: axum::http::StatusCode::OK,
+        headers: HeaderMap::new(),
+        coding: None,
+        body: "held".into(),
+        streaming: false,
+        provider: "main".to_string(),
+        model: "strong".to_string(),
+        synthesized: false,
+    });
+
+    let GatedDecision::Replay {
+        turn,
+        target,
+        source,
+        judge_outcome,
+    } = decide(FirstCall::StrongHeld, Some(turn))
+    else {
+        panic!("the held turn is served");
+    };
+    assert_eq!(turn.body, "held");
+    assert_eq!(
+        (target.as_str(), source, judge_outcome),
+        (
+            "strong",
+            RouteSource::DrivenFailOpen,
+            Some("budget_exhausted")
+        )
+    );
+
+    let GatedDecision::Dispatch {
+        target,
+        source,
+        judge_outcome,
+        ..
+    } = decide(FirstCall::StrongUnheld, None)
+    else {
+        panic!("nothing was held, so the turn is live");
+    };
+    assert_eq!(
+        (target.as_str(), source, judge_outcome),
+        (
+            "strong",
+            RouteSource::EscalationLatch,
+            Some("budget_exhausted")
+        )
+    );
 }

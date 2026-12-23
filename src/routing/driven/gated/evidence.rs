@@ -12,6 +12,7 @@
 //! | escalation, weak turn | served | anything else (`continue`, `pending`) | [`RouteSource::EscalationWeak`] | `decided` |
 //! | escalation, strong turn | served | `fail_open` | [`RouteSource::DrivenFailOpen`] | the recorded failure |
 //! | escalation, strong turn | served | anything else (`retain`, `pending`, `deescalate`) | [`RouteSource::EscalationStrong`] | `decided` |
+//! | escalation, strong turn, not held | served | any | [`RouteSource::EscalationLatch`] | the recorded refusal |
 //! | escalation | none | `escalation` / `latched` | [`RouteSource::EscalationLatch`] | `retained` |
 //! | escalation | none | `escalation` / `escalate` | [`RouteSource::EscalationLatch`] | `decided` |
 //! | escalation | none | `fallback` | [`RouteSource::EscalationFallback`] | — |
@@ -23,11 +24,28 @@
 //! | advisor | none | none | [`RouteSource::AdvisorExhausted`] | — |
 //!
 //! "—" records no judge call: none was made.
+//!
+//! A strong turn that is *not held* is the exception to the signal: libsy was
+//! handed a placeholder because the judge allowance is spent, so nothing is
+//! retained and the strong target is dispatched live.
 
 use serde_json::Value;
 
 use crate::routing::driven::GatedKind;
 use crate::routing::outcome::RouteSource;
+
+/// What a gated drive's first call turned out to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FirstCall {
+    /// A turn held on the entry's fail-open target, or no call at all: a
+    /// latched session's drive ends without one.
+    Weak,
+    /// A strong turn, held so the return policy can judge it.
+    StrongHeld,
+    /// A strong turn due for judging with the judge allowance already spent:
+    /// no upstream call was made, and it is dispatched live after the drive.
+    StrongUnheld,
+}
 
 /// Which judge-outcome label a reading records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,12 +63,12 @@ pub(super) enum JudgeReading {
 }
 
 /// The evidence map in [the module docs](self), as a pure function of the
-/// facts it reads. `strong_turn` is whether the drive's gated call asked for the
-/// strong target: a return policy judges completed strong turns too, and some
-/// of their evidence (`pending`) reads the same as a weak turn's.
+/// facts it reads. `first` tells a strong turn from a weak one: a return policy
+/// judges completed strong turns too, and some of their evidence (`pending`)
+/// reads the same as a weak turn's.
 pub(super) fn read_evidence(
     kind: GatedKind,
-    strong_turn: bool,
+    first: FirstCall,
     served_retained: bool,
     evidence: Option<&Value>,
 ) -> (RouteSource, JudgeReading) {
@@ -62,8 +80,13 @@ pub(super) fn read_evidence(
     let (source, verdict) = (field("source"), field("verdict"));
     match (kind, served_retained) {
         (GatedKind::Escalation, true) => match source {
+            _ if first == FirstCall::StrongUnheld => {
+                (RouteSource::EscalationLatch, JudgeReading::FromNotes)
+            }
             Some("fail_open") => (RouteSource::DrivenFailOpen, JudgeReading::FromNotes),
-            _ if strong_turn => (RouteSource::EscalationStrong, JudgeReading::Decided),
+            _ if first == FirstCall::StrongHeld => {
+                (RouteSource::EscalationStrong, JudgeReading::Decided)
+            }
             Some("deescalation") => (RouteSource::EscalationWeak, JudgeReading::Unrecorded),
             _ => (RouteSource::EscalationWeak, JudgeReading::Decided),
         },

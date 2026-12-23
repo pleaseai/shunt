@@ -9,7 +9,8 @@
 //! retained whole — and every later call is a judge or review call served by
 //! [`judge_call`] exactly as on an ungated entry. The ordinal is what tells
 //! them apart, never the target id: a weak target may also be the judge. With
-//! a return policy, that first call can be a strong turn held for the judge.
+//! a return policy, that first call can be a strong turn held for the judge;
+//! once the judge allowance is spent it is not held but dispatched live.
 //!
 //! The answer is therefore not only *where* the turn goes but *whether a turn
 //! already exists*: [`GatedDecision::Replay`] serves the retained bytes,
@@ -28,8 +29,8 @@
 mod evidence;
 
 use std::future::ready;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use axum::http::{HeaderMap, StatusCode};
@@ -39,7 +40,7 @@ use switchyard_libsy::{drive as libsy_drive, LibsyError, RoutingOutcome};
 use switchyard_protocol::{LlmRequest, Request};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
-use evidence::{read_evidence, JudgeReading};
+use evidence::{read_evidence, FirstCall, JudgeReading};
 
 use super::drive::{reserve, DriveNotes};
 use super::{budget::JudgeBudget, DrivenEntry, GatedKind};
@@ -50,7 +51,9 @@ use crate::routing::outcome::RouteSource;
 use crate::routing::serve::gated::{
     gated_call, GatedCapture, GatedRequest, RetainedTurn, UpstreamFailure,
 };
-use crate::routing::serve::{judge_call, model_call, AdmittedContext};
+use crate::routing::serve::{
+    judge_call, judge_call_or_no_verdict, model_call, no_verdict, AdmittedContext,
+};
 use crate::server::AppState;
 
 /// What one gated drive decided.
@@ -149,8 +152,8 @@ pub(crate) async fn drive_gated(
     let calls = &calls;
     let request_used = AtomicU32::new(0);
     let request_used = &request_used;
-    let strong_turn = AtomicBool::new(false);
-    let strong_turn = &strong_turn;
+    let first_call = OnceLock::new();
+    let first_call = &first_call;
     let outcome = tokio::time::timeout(
         gated_deadline(bounds),
         libsy_drive(
@@ -181,12 +184,37 @@ pub(crate) async fn drive_gated(
                         .models
                         .first()
                         .is_some_and(|target| target.as_str() != entry.fail_open);
-                    strong_turn.store(strong, Ordering::Relaxed);
+                    let spent = entry.budget.used(key.as_ref()) >= bounds.max_judge_calls;
+                    let _ = first_call.set(match (strong, spent) {
+                        (false, _) => FirstCall::Weak,
+                        (true, false) => FirstCall::StrongHeld,
+                        (true, true) => FirstCall::StrongUnheld,
+                    });
                 }
+                let turn = first_call.get().copied().unwrap_or(FirstCall::Weak);
                 async move {
                     let call = call?;
+                    if first && turn == FirstCall::StrongUnheld {
+                        return call.respond(ready(Ok(no_verdict()))).await;
+                    }
                     if first {
                         return gated_call(gated, call, bounds, slot).await;
+                    }
+                    // A strong turn's drive must finish for libsy to count the
+                    // turn, so its judge never answers with an error.
+                    if turn != FirstCall::Weak {
+                        if !reserved {
+                            return call.respond(ready(Ok(no_verdict()))).await;
+                        }
+                        let state = state.clone();
+                        return judge_call_or_no_verdict(
+                            state,
+                            admitted,
+                            call,
+                            bounds,
+                            notes.failure(),
+                        )
+                        .await;
                     }
                     if !reserved {
                         let refusal = LibsyError::AlgorithmError {
@@ -204,11 +232,11 @@ pub(crate) async fn drive_gated(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
-    let strong_turn = strong_turn.load(Ordering::Relaxed);
+    let first_call = first_call.get().copied().unwrap_or(FirstCall::Weak);
     match outcome {
         Ok(Ok(outcome)) => {
             let hints = RouterContext::from_headers(headers);
-            decide(entry, kind, outcome, strong_turn, captured, notes, &hints)
+            decide(entry, kind, outcome, first_call, captured, notes, &hints)
         }
         Ok(Err(error)) => {
             // Labels only: the error can carry an upstream body, and this line
@@ -229,12 +257,12 @@ pub(crate) async fn drive_gated(
                     replay_unjudged(entry, turn, judge_outcome, &hints)
                 }
                 (_, captured, judge_outcome) => {
-                    refuse(gated_target(entry, strong_turn), captured, judge_outcome)
+                    refuse(gated_target(entry, first_call), captured, judge_outcome)
                 }
             }
         }
         Err(_) => refuse(
-            gated_target(entry, strong_turn),
+            gated_target(entry, first_call),
             captured,
             notes.fail_outcome(),
         ),
@@ -287,7 +315,7 @@ fn decide(
     entry: &DrivenEntry,
     kind: GatedKind,
     outcome: RoutingOutcome,
-    strong_turn: bool,
+    first_call: FirstCall,
     captured: Option<GatedCapture>,
     notes: &DriveNotes,
     hints: &RouterContext<'_>,
@@ -314,7 +342,7 @@ fn decide(
         .as_ref()
         .and_then(|metadata| metadata.evidence.as_ref());
     let served_retained = outcome.response.is_some();
-    let (source, reading) = read_evidence(kind, strong_turn, served_retained, evidence);
+    let (source, reading) = read_evidence(kind, first_call, served_retained, evidence);
     if kind == GatedKind::Escalation {
         // Whether libsy's session state now holds the latch, for a probe to
         // read without driving (issue #647): set by a latched replay or a
@@ -331,7 +359,7 @@ fn decide(
         JudgeReading::FromNotes => Some(notes.label("invalid_reply")),
         JudgeReading::Unrecorded => None,
     };
-    if served_retained {
+    if served_retained && first_call != FirstCall::StrongUnheld {
         // libsy's response is only the signal. The bytes served are the ones
         // shunt captured, so a signal without a capture has nothing to serve.
         return match captured {
@@ -372,8 +400,8 @@ fn decide(
     }
 }
 
-/// libsy ends the run with an error when the escalation judge's call fails or
-/// is refused, though the turn it was to rule on is complete. ADR-0005 §3 has
+/// libsy ends the run with an error when a weak turn's escalation judge fails
+/// or is refused, though the turn it was to rule on is complete. ADR-0005 §3 has
 /// a judge failure after a complete retained turn fail open to that turn.
 fn replay_unjudged(
     entry: &DrivenEntry,
@@ -426,11 +454,11 @@ fn redo_tail(request: &Request) -> Result<Vec<Value>, ()> {
 
 /// The target a gated turn was held for: the strong one on a turn the return
 /// policy judges, the entry's fail-open target on every other.
-fn gated_target(entry: &DrivenEntry, strong_turn: bool) -> &str {
+fn gated_target(entry: &DrivenEntry, first_call: FirstCall) -> &str {
     entry
         .targets
         .iter()
-        .find(|target| strong_turn && **target != entry.fail_open)
+        .find(|target| first_call != FirstCall::Weak && **target != entry.fail_open)
         .unwrap_or(&entry.fail_open)
 }
 
