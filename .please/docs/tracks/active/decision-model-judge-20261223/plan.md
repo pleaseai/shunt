@@ -72,7 +72,7 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 - [x] T002 Accept decision settings and reject conflicting ones (file: src/config/router/validate.rs) (depends on T001) [FR-5, FR-9, NFR-1, AC-014, AC-015, AC-016]
   Validation: AC-014, AC-015, and AC-016 each fail the load with an error that names the setting, and a configuration that uses only chat-model judges loads to the same values as before.
   Method: `cargo test --all-features config::router`
-- [ ] T003 Route a capability classifier turn by the decision model's probability (file: src/routing/serve/decision.rs) (depends on T002) [FR-3, FR-4, FR-6, NFR-1, NFR-2, NFR-3, AC-001, AC-002, AC-003, AC-004, AC-007, AC-009, AC-010]
+- [x] T003 Route a capability classifier turn by the decision model's probability (file: src/routing/serve/decision.rs) (depends on T002) [FR-3, FR-4, FR-6, NFR-1, NFR-2, NFR-3, AC-001, AC-002, AC-003, AC-004, AC-007, AC-009, AC-010]
   Validation: AC-001 to AC-004, AC-007, AC-009, and AC-010 hold against a mock service. The service receives only its own key, a redirect target receives nothing, and an unset key causes the fallback instead of using another stored credential. A turn or token count without gateway authentication makes no decision call. A chat-model judge receives the same request as before.
   Method: `cargo test --all-features --test driven_lane`
   STOP: the System One format in the upstream client differs from the provider's published reference.
@@ -149,7 +149,8 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Evidence: `cargo test --all-features config::` -> 515 lib tests passed; `--test driven_lane` -> 33 passed, including the `/v1/models` test (commit 30c9fb27)
 - [x] (2026-12-23 21:31 KST) T002 Accept decision settings and reject conflicting ones
   Evidence: `cargo test --all-features config::router` -> 55 passed, including the AC-014, AC-015, and AC-016 tests; `config::` 521 passed; driven_lane 33, router_surface 15, check_cli 11 passed
-- [ ] T003 Route a capability classifier turn by the decision model's probability
+- [x] (2026-12-23 22:16 KST) T003 Route a capability classifier turn by the decision model's probability
+  Evidence: `cargo test --all-features --test driven_lane` -> 40 passed; workspace 5071 passed, 2 failed (`responses_chain_stream`), 2 ignored; redirect, stored-key, and unauthenticated tests each failed under a temporary mutation (commit ab6287df)
 - [ ] T004 Hold decision calls to the entry's judge limits
 - [ ] T005 Set a composite router's fallback tier from the decision model
 - [ ] T006 Charge decision calls to the caller at the configured price
@@ -172,3 +173,5 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 
 - Observation: three tests in `tests/responses_chain_stream.rs` fail on this macOS host, where connecting to a bound, non-listening port does not refuse
   Evidence: `refused_port_is_deterministically_refused` panics at line 181 before any gateway code runs; the full run was 5054 passed, 3 failed, 2 ignored
+- Observation: a source file that returns a `HeaderMap` must be listed in the header tripwire in `src/auth/slots/tests.rs`
+  Evidence: `every_header_producing_site_is_classified` failed for `src/routing/serve/decision.rs` until it was listed as allowlist-built
