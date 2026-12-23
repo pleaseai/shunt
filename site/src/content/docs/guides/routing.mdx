@@ -166,10 +166,11 @@ route: it runs on the key its registration names and uses no pool quota. For adm
 it counts as a judge that injects a gateway credential.
 
 A judge buys back accuracy — a real part of what the upstream
-classifier-assisted configurations measured — and pays for it in latency and in
-the judge target's own pool quota. These rules hold for every judge:
+classifier-assisted configurations measured — and pays for it in latency and, for
+a chat-model judge, in the judge target's own pool quota. These rules hold for
+every judge, except that the first one is for a chat-model judge:
 
-- **It runs on its own route's credential, never the caller's.** The reserved
+- **A chat-model judge runs on its own route's credential, never the caller's.** The reserved
   `x-shunt-*` slots and `cookie`, `authorization`, `x-api-key`, and
   `anthropic-beta` are all stripped before the call goes out. A judge target that
   resolves to a **passthrough** upstream is therefore a startup error: passthrough
