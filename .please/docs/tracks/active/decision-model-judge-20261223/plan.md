@@ -66,7 +66,7 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 
 ## Tasks
 
-- [ ] T001 Register a decision model that only a supported judge can name (file: src/config/decision_model.rs) [FR-1, FR-2, AC-017, AC-018, AC-021]
+- [x] T001 Register a decision model that only a supported judge can name (file: src/config/decision_model.rs) [FR-1, FR-2, AC-017, AC-018, AC-021]
   Validation: a configuration with a decision model as the judge of a composite router or a capability classifier, and no `base_threshold`, passes `shunt check`, while a chat-model judge without `base_threshold` still fails the load. Naming it as an answering target or as any other judge fails the load, as does an unsafe endpoint or a name already in use, and each error names the setting. The model is absent from `/v1/models`, a judge written with a `[1m]` suffix is still recognized, and the load logs no warning that the judge falls back to the default provider.
   Method: `cargo test --all-features config::` plus the `/v1/models` integration test
 - [ ] T002 Accept decision settings and reject conflicting ones (file: src/config/router/validate.rs) (depends on T001) [FR-5, FR-9, NFR-1, AC-014, AC-015, AC-016]
@@ -145,7 +145,8 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 
 ## Progress
 
-- [ ] T001 Register a decision model that only a supported judge can name
+- [x] (2026-12-23 21:09 KST) T001 Register a decision model that only a supported judge can name
+  Evidence: `cargo test --all-features config::` -> 515 lib tests passed; `--test driven_lane` -> 33 passed, including the `/v1/models` test (commit 30c9fb27)
 - [ ] T002 Accept decision settings and reject conflicting ones
 - [ ] T003 Route a capability classifier turn by the decision model's probability
 - [ ] T004 Hold decision calls to the entry's judge limits
@@ -160,3 +161,6 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Date/Author: 2026-12-23 / Claude
 
 ## Surprises & Discoveries
+
+- Observation: three tests in `tests/responses_chain_stream.rs` fail on this macOS host, where connecting to a bound, non-listening port does not refuse
+  Evidence: `refused_port_is_deterministically_refused` panics at line 181 before any gateway code runs; the full run was 5054 passed, 3 failed, 2 ignored
