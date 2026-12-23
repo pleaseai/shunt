@@ -9,7 +9,7 @@ use shunt::{
     },
     server,
 };
-use wiremock::MockServer;
+use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
 
 use crate::common::{self, log_capture::set_default_buffered};
 
@@ -83,4 +83,25 @@ async fn a_refused_request_is_not_logged_as_an_upstream_failure() {
     );
     assert!(!logs.contains("upstream request failed"), "{logs}");
     assert!(upstream.received_requests().await.unwrap().is_empty());
+}
+
+/// The same status as a refusal, but the upstream answered it.
+#[tokio::test]
+async fn an_upstream_401_is_still_logged_as_an_upstream_failure() {
+    if std::net::TcpListener::bind("127.0.0.1:0").is_err() {
+        return;
+    }
+    let upstream = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(401))
+        .expect(1)
+        .mount(&upstream)
+        .await;
+
+    let (status, logs) = post_and_capture(&upstream, Some("tok-a")).await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(logs.contains("upstream request failed"), "{logs}");
+    assert!(!logs.contains("request refused"), "{logs}");
+    upstream.verify().await;
 }
