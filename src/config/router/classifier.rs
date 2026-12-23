@@ -206,8 +206,11 @@ pub struct EscalationClassifierConfig {
     /// Served once the session latches, and whenever the weak turn cannot be
     /// retained whole.
     pub strong_target: String,
-    /// Answers every turn before the latch. Its turn is the gated one: made in
-    /// the caller's own `stream` mode, retained, and replayed after the verdict.
+    /// Answers every turn before the latch. Its turn is gated: made in the
+    /// caller's own `stream` mode, retained, and replayed after the verdict.
+    /// With an `escalation.deescalation` table it also answers after a return
+    /// and in place of a cut held strong turn, and later strong turns from
+    /// `strong_min_calls` on are gated too.
     pub weak_target: String,
     /// Replaces the packaged trajectory prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -303,9 +306,10 @@ impl Default for EscalationJudgeTable {
 
 impl EscalationJudgeTable {
     /// libsy's own settings. Its constructor is what validates them (`0`
-    /// confirmations, an empty window, a sub-50 character cap, a return policy
-    /// that could never release), so a bad value
-    /// fails `shunt check` quoting upstream's message.
+    /// confirmations, an empty window, a sub-50 character cap, and in a return
+    /// policy a `0` `strong_min_calls` or `confirmations`, or a
+    /// `strong_max_calls` below `strong_min_calls`), so a bad value fails
+    /// `shunt check` quoting upstream's message.
     pub fn to_libsy(self) -> switchyard_libsy::EscalationJudgeConfig {
         switchyard_libsy::EscalationJudgeConfig {
             confirmations: self.confirmations,

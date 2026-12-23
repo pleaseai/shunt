@@ -79,7 +79,8 @@ pub(crate) enum RouteSource {
     DrivenRetained,
     /// An `escalation` classifier served the weak turn it retained: the judge
     /// declined to escalate, or its escalate verdict is still short of
-    /// `confirmations`. The turn is replayed, not streamed live.
+    /// `confirmations`, or, with a return policy, no judge read it: a cooldown
+    /// turn after a forced return. The turn is replayed, not streamed live.
     EscalationWeak,
     /// An `escalation` classifier served the strong tier because the session
     /// is latched — this turn's verdict confirmed the streak, or an earlier

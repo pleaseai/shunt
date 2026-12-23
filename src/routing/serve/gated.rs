@@ -127,8 +127,9 @@ impl std::fmt::Display for CutReason {
 }
 
 /// The transport error libsy is handed for a cut turn: it is what makes
-/// escalation fall back to the strong tier (upstream catches exactly this
-/// variant while buffering) and what an advisor propagates as a failed turn.
+/// escalation fall back to the other tier, strong for a weak turn and weak for
+/// a held strong one (upstream catches exactly this variant while buffering),
+/// and what an advisor propagates as a failed turn.
 #[derive(Debug)]
 struct GatedCut(CutReason);
 
@@ -498,7 +499,7 @@ async fn retain_stream(
     // out, or an attempt failed terminally before its headers — with a `200`
     // and one `error` frame. That is the refusal the ordered loop would have
     // returned, not a cut: relay it as one, so escalation does not bill the
-    // strong tier for it and the caller keeps the refusal's status — and its
+    // other tier for it and the caller keeps the refusal's status — and its
     // `retry-after`, which the committed stream carries beside the status
     // exactly because this relay, unlike the live stream's `200`, has not
     // committed its headers yet (issue #655).
@@ -712,7 +713,8 @@ fn promise_result(capture: &GatedCapture, target: &ModelId) -> switchyard_libsy:
             LlmResponse::Agg(decoded.response)
         }
         // A stream whose only item is a transport error: libsy's escalation
-        // falls back to the strong tier on one.
+        // falls back to the other tier on one, strong for a weak turn and weak
+        // for a held strong one.
         GatedCapture::Cut(reason) => {
             let error = LlmClientError::Transport {
                 source: Box::new(GatedCut(*reason)),
@@ -720,10 +722,11 @@ fn promise_result(capture: &GatedCapture, target: &ModelId) -> switchyard_libsy:
             LlmResponse::Stream(Box::pin(futures_util::stream::iter([Err(error)])))
         }
         // A context-window overflow is typed as libsy's own client types it,
-        // so the algorithm's branch on it runs: escalation falls back to the
-        // strong target (`escalation_fallback`), an advisor propagates it and
-        // the refusal is relayed (issue #654). Any other refusal ends the
-        // drive and is relayed unchanged.
+        // so the algorithm's branch on it runs: escalation falls back from a
+        // weak turn to the strong target (`escalation_fallback`) but propagates
+        // a held strong turn's, as an advisor does any, and the refusal is
+        // relayed (issue #654). Any other refusal ends the drive and is relayed
+        // unchanged.
         GatedCapture::UpstreamError(failure) => {
             let (status, body) = match failure {
                 UpstreamFailure::Answered { status, body, .. } => (*status, body.clone()),
