@@ -1450,18 +1450,22 @@ two gaps.
   live. If a concurrent turn takes the last call after the strong turn was held,
   the held turn is replayed.
 
-A cut strong turn is not counted, as upstream: the client received the weak
-target's answer, and the next turn starts on the strong target. A non-2xx answer
+A cut held strong turn is not counted, as upstream: the client received the weak
+target's answer, and the next turn starts on the strong target. A strong turn
+served live still counts if it is cut, and gets no weak retry. A non-2xx answer
 to a held strong turn is relayed and changes nothing, a context-window refusal
 included.
 
 Costs: a judged strong turn does not stream live; libsy holds a session's state
 for the whole drive, so the session's other turns, its delegated children's
 included, queue behind a held one; and weak and strong judge calls share one
-`max_judge_calls` allowance, which is never refunded. Once it is spent, only
-`strong_max_calls` returns the session. The policy needs a session id. With it
-on, libsy appends its reversible-routing instructions to the judge prompt, a
-custom one included.
+per-agent `max_judge_calls` allowance (delegated turns with no agent id share
+one), which is never refunded. Once one agent's is spent, its turns go unjudged
+and its strong turns stream live, but an agent with allowance left can still
+escalate or release the shared session. When none has any left, only
+`strong_max_calls` returns it. The policy needs a session id.
+With it on, libsy appends its reversible-routing instructions to the judge
+prompt, a custom one included.
 
 ### Capture, terminality, and replay
 
@@ -1596,7 +1600,7 @@ from a live one.
 | `escalation_weak` | escalation | The judge let the weak turn through: it declined, or the escalate streak is still below `confirmations`. Also a cooldown turn after a forced return, which is not judged | Replayed |
 | `escalation_latch` | escalation | The session latched, on this turn or an earlier one, so the strong target served the turn | Live |
 | `escalation_strong` | escalation | Under a return policy, the strong turn was held and judged. It is served whatever the verdict | Replayed |
-| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. Also a held strong turn that failed or was cut, served by the weak target. The judge was not called | Live |
+| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. Also a held strong turn that was cut before it completed, served by the weak target. The judge was not called | Live |
 | `classifier_fail_open` | escalation | The judge failed after a complete held turn, weak or strong, so that turn was served | Replayed |
 | `advisor_approve` | advisor | The executor turn was reviewed and APPROVEd | Replayed |
 | `advisor_pass` | advisor | The executor turn was served without a review: it did not trip the gate (for example, it ends in a tool call), or no review could be reserved | Replayed |

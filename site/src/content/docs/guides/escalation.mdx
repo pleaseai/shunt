@@ -110,18 +110,22 @@ Before you turn it on:
 - **Turns of one session wait for a held turn.** The session's delegated children
   share its state, so their turns queue behind it too.
 - **Raise `max_judge_calls`.** Weak and strong turns draw on the same allowance,
-  `8` by default and never refunded; each delegated agent has its own. Once it is
-  spent, no verdict can escalate or release the session. Its strong turns stream
-  live again, and only `strong_max_calls` returns it, so set that too.
+  `8` by default and never refunded; each delegated agent id has its own, and
+  delegated turns with no agent id share one more per session. Once one agent's
+  allowance is spent, its turns are no longer judged and its strong turns
+  stream live, but an agent with allowance left can still escalate or release the
+  shared session. When none has any left, only `strong_max_calls` returns it, so
+  set that too.
 - **It needs a session id.** Without one nothing is remembered between turns, and
   the policy has no effect.
 - **The judge gets extra instructions.** With the policy on, upstream's rules for
   judging a strong turn are appended to the prompt, a custom `prompt` included.
 
 A strong turn whose judge fails is still served and counted, and restarts the run
-of release verdicts. A strong turn that is cut off is replaced by a live answer
-from `weak_target`; it is not counted, and the next turn starts on
-`strong_target`.
+of release verdicts. A held strong turn that is cut off is replaced by a live
+answer from `weak_target`; it is not counted, and the next turn starts on
+`strong_target`. A strong turn served live still counts if it is cut off, and
+`weak_target` does not retry it.
 
 ## Credentials
 
@@ -147,7 +151,7 @@ is shared by the session's delegated children and expires after an hour idle.
 | `escalation_weak` | The judge let the weak turn through, or the turn fell in the cooldown after a forced return and was not judged; it was replayed |
 | `escalation_latch` | The session latched, on this turn or earlier, so the strong target served the turn live |
 | `escalation_strong` | With a return policy, the strong turn was held and judged; it was replayed |
-| `escalation_fallback` | The weak turn failed, was cut, or was refused as too long for its context window, so the strong target served the turn live without a judge call. With a return policy, also a held strong turn that failed or was cut, served live by the weak target |
+| `escalation_fallback` | The weak turn failed, was cut, or was refused as too long for its context window, so the strong target served the turn live without a judge call. With a return policy, also a held strong turn that was cut before it completed, served live by the weak target |
 | `classifier_fail_open` | The judge failed after a complete held turn, weak or strong, so that turn was served |
 | `gated_error` | The gated turn could not be served |
 

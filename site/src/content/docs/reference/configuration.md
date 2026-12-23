@@ -1234,7 +1234,7 @@ mode is kept, what counts as a complete turn, and what holding costs are in the
 | `escalation_weak` | escalation | The judge let the weak turn through: it declined, or the escalate streak is still below `confirmations`. Also a cooldown turn after a forced return, which is not judged | Replayed |
 | `escalation_latch` | escalation | The session latched, on this turn or earlier, so the strong target served the turn | Live |
 | `escalation_strong` | escalation | With a return policy, the strong turn was held and judged. It is served whatever the verdict | Replayed |
-| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. With a return policy, also a held strong turn that failed or was cut, served by the weak target. The judge was not called | Live |
+| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. With a return policy, also a held strong turn that was cut before it completed, served by the weak target. The judge was not called | Live |
 | `classifier_fail_open` | escalation | The judge failed after a complete held turn, weak or strong, so that turn was served | Replayed |
 | `advisor_approve` | advisor | The executor turn was reviewed and approved | Replayed |
 | `advisor_pass` | advisor | The executor turn was served without a review: it did not trip the gate — it ends in a tool call, for example — or no review could be reserved | Replayed |

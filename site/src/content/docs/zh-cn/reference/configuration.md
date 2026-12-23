@@ -1007,7 +1007,7 @@ max_reviews = 1
 | `escalation_weak` | escalation | 裁判放行了弱目标回合:它拒绝升档,或者连续升档计数仍低于 `confirmations`。也包括强制返回后冷却期内未经裁决的回合 | 回放 |
 | `escalation_latch` | escalation | 会话在这一轮或更早已被锁定,由强目标提供这一轮 | 实时 |
 | `escalation_strong` | escalation | 有返回策略时,强目标回合被扣住并裁决。无论裁决如何都会提供 | 回放 |
-| `escalation_fallback` | escalation | 弱目标回合失败,或在终止标记之前被切断,或其上游以超出上下文窗口为由拒绝,于是由强目标提供这一轮。有返回策略时,也包括被扣住的强目标回合失败或被切断、改由弱目标提供的情况。没有调用裁判 | 实时 |
+| `escalation_fallback` | escalation | 弱目标回合失败,或在终止标记之前被切断,或其上游以超出上下文窗口为由拒绝,于是由强目标提供这一轮。有返回策略时,也包括被扣住的强目标回合在完成之前被切断、改由弱目标提供的情况。没有调用裁判 | 实时 |
 | `classifier_fail_open` | escalation | 被扣住的回合(无论弱目标还是强目标)完成之后裁判失败,于是提供了该回合 | 回放 |
 | `advisor_approve` | advisor | 执行模型回合经过审阅并被批准 | 回放 |
 | `advisor_pass` | advisor | 执行模型回合未经审阅就被提供:它没有触发门控(例如以工具调用结束),或者没能预留到审阅 | 回放 |
