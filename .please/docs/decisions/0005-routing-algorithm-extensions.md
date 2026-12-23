@@ -778,9 +778,11 @@ Four points were left open in the proposed draft and decided on 2026-09-18:
   turn, and is not listed in `/v1/models`. shunt calls its `endpoint` with its
   own client, which follows no redirects and sends only the key named by
   `api_key_env`. Admission counts it as a judge that injects a gateway
-  credential. The judge limits, outcome labels, and spend recording are
-  unchanged. A provider kind was rejected, because it would make the model
-  routable. The rules are in `docs/routing-algorithms.md` §9.
+  credential. The judge limits and spend recording are unchanged. In the judge
+  metrics, a failed judge call that a composite's stage signals overrule is now
+  counted under its failure outcome instead of `decided`, for chat-model judges
+  too. A provider kind was rejected, because it would make the model routable.
+  The rules are in `docs/routing-algorithms.md` §9.
 
 ### 10. Verification before code
 

@@ -4,18 +4,20 @@
 use std::time::Duration;
 
 use reqwest::StatusCode;
-use serde_json::json;
+use serde_json::{json, Value};
 use shunt::config::{
     CapabilityClassifierConfig, ClassifyTrigger, Config, LlmClassifierConfig, RouterConfig,
 };
 use wiremock::{matchers::any, Mock, MockServer};
 
 use crate::common::log_capture::set_default_buffered;
-use crate::decision_judge::{answer, assert_routed, choice, turn, Deployment, KEY, KEY_ENV};
+use crate::decision_judge::{answer, assert_routed, choice, turn_of, Deployment, KEY, KEY_ENV};
+use crate::judge_harness::driven::only_request_body;
 use crate::judge_harness::{
     can_bind_loopback, env, stall_mock, tier_reply, Stall, TestGateway, CLIENT_TOKEN,
     EFFICIENT_UPSTREAM_MODEL, ROUTER_ID,
 };
+use crate::judge_options::{image, image_turn, FIRST, SECOND};
 use crate::user_turn;
 
 fn classifier(config: &mut Config) -> &mut CapabilityClassifierConfig {
@@ -30,8 +32,18 @@ fn classifier(config: &mut Config) -> &mut CapabilityClassifierConfig {
 /// One turn, held to `outcome` in the judge metrics. The deadline is far under
 /// the outer drive deadline, so only the call's own limit can meet it.
 async fn turn_counted_as(gateway: &TestGateway, outcome: &str, tier: &str, source: &str) {
+    messages_counted_as(gateway, user_turn(), outcome, tier, source).await;
+}
+
+async fn messages_counted_as(
+    gateway: &TestGateway,
+    messages: Value,
+    outcome: &str,
+    tier: &str,
+    source: &str,
+) {
     let (guard, logs) = set_default_buffered();
-    let response = tokio::time::timeout(Duration::from_secs(10), turn(gateway))
+    let response = tokio::time::timeout(Duration::from_secs(10), turn_of(gateway, messages))
         .await
         .unwrap_or_else(|_| panic!("{outcome}: the call's own limit did not end it"));
     drop(guard);
@@ -134,6 +146,76 @@ async fn a_spent_judge_budget_makes_no_decision_call() {
     )
     .await;
     assert_eq!(deployment.calls().await, 1);
+}
+
+/// At `0` the service reads a placeholder and the answering model gets the
+/// image; over a positive limit the service is not called.
+#[tokio::test]
+async fn the_image_limit_applies_to_a_decision_call() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let mut vars = env().await;
+    vars.set(KEY_ENV, KEY);
+
+    let efficient = || answer(choice("efficient", json!({"capable": 0.0})));
+    let limited = |limit| move |config: &mut Config| classifier(config).judge_max_images = limit;
+
+    let withheld = Deployment::new(efficient()).await;
+    let gateway = withheld.gateway_with(KEY_ENV, "", limited(Some(0))).await;
+    messages_counted_as(
+        &gateway,
+        image_turn(&[FIRST]),
+        "decided",
+        "efficient-alias",
+        "llm-classifier",
+    )
+    .await;
+    let asked = only_request_body(&withheld.service).await.to_string();
+    assert!(asked.contains("[image omitted]"), "{asked}");
+    assert!(!asked.contains(FIRST), "{asked}");
+    let answered = only_request_body(&withheld.efficient).await.to_string();
+    assert!(answered.contains(FIRST), "{answered}");
+
+    let over = Deployment::new(efficient()).await;
+    let gateway = over.gateway_with(KEY_ENV, "", limited(Some(1))).await;
+    messages_counted_as(
+        &gateway,
+        image_turn(&[FIRST, SECOND]),
+        "input_rejected",
+        "capable-alias",
+        "classifier_fail_open",
+    )
+    .await;
+    assert_eq!(over.calls().await, 0);
+    let answered = only_request_body(&over.capable).await.to_string();
+    assert!(
+        answered.contains(FIRST) && answered.contains(SECOND),
+        "{answered}"
+    );
+
+    // Two images inside a tool result are sent and do not count beside a direct one.
+    let nested = Deployment::new(efficient()).await;
+    let gateway = nested.gateway_with(KEY_ENV, "", limited(Some(1))).await;
+    let messages = json!([
+        {"role": "user", "content": "read the screenshots"},
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "a", "name": "Read", "input": {}}]},
+        {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "a", "content": [image(FIRST), image(SECOND)]},
+            {"type": "text", "text": "compare them with this one"},
+            image("ZGlyZWN0")]},
+    ]);
+    messages_counted_as(
+        &gateway,
+        messages,
+        "decided",
+        "efficient-alias",
+        "llm-classifier",
+    )
+    .await;
+    let asked = only_request_body(&nested.service).await.to_string();
+    assert!(asked.contains(FIRST) && asked.contains(SECOND), "{asked}");
 }
 
 /// The host's `HTTP_PROXY` still applies to the tiers, which shows it is in

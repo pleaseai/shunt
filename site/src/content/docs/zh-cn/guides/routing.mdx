@@ -140,7 +140,7 @@ feature 后面引入,见 [Switchyard 集成](/zh-cn/guides/switchyard/#学习型
 
 组合路由器或 capability 分类器的裁判也可以改为
 [决策模型](/zh-cn/reference/configuration/#decision_modelsname可选)。
-决策模型没有路由:它用注册项指定的密钥运行,不占用账号池配额。准入时,它按会注入网关凭证的裁判
+决策模型没有路由:它使用 `api_key_env` 所指环境变量中的密钥运行,不占用账号池配额。准入时,它按会注入网关凭证的裁判
 处理。
 
 裁判能把准确率赚回来 —— 那正是上游“分类器辅助”配置所测到的实质组成部分 —— 代价是延迟,

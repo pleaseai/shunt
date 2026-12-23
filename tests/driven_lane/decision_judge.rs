@@ -5,7 +5,10 @@
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 use shunt::config::{Config, DecisionModelConfig};
-use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
+use wiremock::{
+    matchers::{method, path},
+    Mock, MockServer, ResponseTemplate,
+};
 
 use crate::decision_composite::{composite, DECISION};
 use crate::judge_harness::driven::{lane_config_with, only_request_body, Entry, Judge};
@@ -20,8 +23,8 @@ pub(crate) const KEY: &str = "decision-service-key";
 
 /// Tiers that answer anything, and the decision service under test.
 pub(crate) struct Deployment {
-    capable: MockServer,
-    efficient: MockServer,
+    pub(crate) capable: MockServer,
+    pub(crate) efficient: MockServer,
     pub(crate) service: MockServer,
 }
 
@@ -42,6 +45,7 @@ impl Deployment {
                 .await;
         }
         Mock::given(method("POST"))
+            .and(path("/v1/decisions"))
             .respond_with(reply)
             .mount(&service)
             .await;
@@ -136,9 +140,13 @@ pub(crate) fn choice(selected: &str, probabilities: Value) -> Value {
 
 /// One turn that also carries credentials of the caller's own.
 pub(crate) async fn turn(gateway: &TestGateway) -> reqwest::Response {
+    turn_of(gateway, user_turn()).await
+}
+
+pub(crate) async fn turn_of(gateway: &TestGateway, messages: Value) -> reqwest::Response {
     post_with(
         gateway,
-        user_turn(),
+        messages,
         &[
             ("x-claude-code-session-id", SESSION),
             ("authorization", "Bearer caller-oauth"),
