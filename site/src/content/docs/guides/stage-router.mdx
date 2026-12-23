@@ -201,8 +201,9 @@ hysteresis is the core of shunt's integration rather than a refinement on it:
 | Capable → Efficient | A decision the scorer made, **and** `min_dwell_turns` elapsed, **and** `deescalate_threshold` (0.75). |
 
 At the default `0.75`, moving down takes a clean window in which about half or
-more of the reads, plans, writes, and edits are writes or edits. Other tools, such as
-`Bash`, are not counted.
+more of the reads, plans, writes, and edits are writes or edits. Tools the
+built-in vocabulary leaves uncategorised, such as `Bash`, are not counted unless
+`tool_semantics` lists them under `observe`, `mutate`, or `plan`.
 
 A fall-open, an ambiguous turn, or a turn with no tool activity is the picker's
 default, not evidence, and cannot move a tier in either direction.

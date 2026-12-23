@@ -88,8 +88,9 @@ What upstream's versions changed for this subsystem:
   where before 0.5.0 it fell open to the picker, so a `capable_first` session
   that is writing cleanly now moves off the capable tier. The default
   `deescalate_threshold = 0.75` is reached once about half of the window's reads,
-  plans, writes, and edits are writes or edits, after `min_dwell_turns`. Tools of
-  any other kind, `Bash` included, are not counted.
+  plans, writes, and edits are writes or edits, after `min_dwell_turns`. Tools
+  the built-in vocabulary leaves uncategorised, `Bash` included, are not counted
+  unless `tool_semantics` lists them under `observe`, `mutate`, or `plan` (§3.1).
 
 ## 3. Signal extraction
 
