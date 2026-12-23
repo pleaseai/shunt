@@ -185,6 +185,53 @@ fn an_omitted_trigger_emits_no_key() {
     );
 }
 
+/// Both judge options load where upstream takes them, survive a round trip,
+/// and are written only when the operator wrote them, so the fingerprint of an
+/// existing config does not move.
+#[test]
+fn the_judge_options_round_trip_and_are_omitted_when_absent() {
+    for (table, options) in [
+        (CAPABILITY, "unmatched_steps = 2\njudge_max_images = 0\n"),
+        (CUSTOM, "judge_max_images = 3\n"),
+    ] {
+        let (_, emitted) = round_trip(table);
+        let (parsed, with_options) = round_trip(&format!("{options}{table}"));
+        for line in options.lines() {
+            let key = line.split(' ').next().unwrap();
+            assert!(!emitted.contains(key), "{emitted}");
+            assert!(with_options.contains(line), "{with_options}");
+        }
+        validate(parsed).expect("the options are well formed");
+    }
+}
+
+/// upstream's own range rule, reached through the build check.
+#[test]
+fn unmatched_steps_above_two_is_rejected() {
+    let mut router = fixture(CAPABILITY);
+    capability(&mut router).unmatched_steps = Some(3);
+    let error = validate(router).unwrap_err();
+    assert!(
+        matches!(&error, ConfigError::DrivenRouterBuild { .. })
+            && error.to_string().contains("unmatched_steps"),
+        "{error}"
+    );
+}
+
+/// A judge option on a mode upstream does not read it in is a load error
+/// naming the key, not a setting that silently does nothing.
+#[test]
+fn a_judge_option_on_an_unsupported_mode_is_rejected() {
+    for (table, key) in [
+        (CUSTOM, "unmatched_steps"),
+        (ESCALATION, "unmatched_steps"),
+        (ESCALATION, "judge_max_images"),
+    ] {
+        let error = parse(&format!("{key} = 1\n{table}")).unwrap_err();
+        assert!(error.to_string().contains(key), "{error}");
+    }
+}
+
 /// `mode` carries no default, so one mode's keys cannot load as some other
 /// algorithm — upstream would read an escalation table without `mode`.
 #[test]

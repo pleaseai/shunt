@@ -360,6 +360,17 @@ pub(crate) fn captured_capability_reply(upstream_model: &str, p_solve: f64) -> R
     anthropic_text_reply(upstream_model, &verdict.to_string())
 }
 
+/// The same shape for a request no capability rule covers.
+pub(crate) fn unmatched_capability_reply(upstream_model: &str, p_solve: f64) -> ResponseTemplate {
+    let verdict = json!({
+        "crux": "a request outside every capability rule",
+        "primary_rule": "none",
+        "capability_boundary": "unmatched",
+        "p_solve": p_solve,
+    });
+    anthropic_text_reply(upstream_model, &verdict.to_string())
+}
+
 /// The same shape carrying a custom classifier's verdict.
 pub(crate) fn captured_custom_reply(upstream_model: &str, target: &str) -> ResponseTemplate {
     anthropic_text_reply(upstream_model, &json!({"target": target}).to_string())

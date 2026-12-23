@@ -42,6 +42,8 @@
 | TD-040 | escalation-return-20261223 | The gated drive deadline includes the wait behind another held turn, so a queued turn can lose its completed answer to a `502` when the deadline ends during its judge call (#948) | Low | 2026-12-23 |
 | TD-041 | escalation-return-20261223 | The two `a_body_error_*` tests in `tests/responses_chain_stream.rs` are flaky on macOS, on `main` too (20 of 30 runs fail); CI passes them (#614) | Low | 2026-12-23 |
 | TD-042 | escalation-return-20261223 | The `escalation_fallback` row of the escalation guide says a weak turn that failed falls back, but upstream 5xx and connection failures are relayed (all four languages) (#949) | Low | 2026-12-23 |
+| TD-043 | classifier-judge-options-20261223 | A malformed value for an older router key, such as `base_threshold`, fails the load without naming the key; `src/config/router/judge_keys.rs` covers only the two newest keys | Low | 2026-12-23 |
+| TD-044 | classifier-judge-options-20261223 | The doc comment on `RouteSource::DrivenFailOpen` (`src/routing/outcome.rs`) does not mention a turn over `judge_max_images` | Low | 2026-12-23 |
 
 ## Resolved
 

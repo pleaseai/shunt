@@ -592,7 +592,7 @@ jobs.
 | Admission on the envelope | Inbound auth ranges over the requested id plus every answer and judge target's full chain; the managed-model policy stays on the requested id |
 | Judge credentials | Reserved slots plus `authorization` and `x-api-key` stripped unconditionally, `anthropic-beta` with them; a passthrough judge target is a startup error |
 | `shunt.requests` / `shunt.latency` | Gain a `caller` attribute, `client` or `router` |
-| One new counter | `shunt.router.judge_calls{model, algorithm, outcome}`, with the closed outcome set `decided`, `timeout`, `oversized`, `upstream_error`, `invalid_reply`, `translation_failed`, `budget_exhausted`. A reply the upstream cut short is `upstream_error`, never `invalid_reply`: a body stream that broke mid-read, and a Responses reply the adapter marked `UpstreamTruncated` because the upstream ended before `response.completed` — whose synthesized message would otherwise parse and be read as a verdict (issue #635) |
+| One new counter | `shunt.router.judge_calls{model, algorithm, outcome}`, with the closed outcome set `decided`, `timeout`, `oversized`, `upstream_error`, `invalid_reply`, `translation_failed`, `budget_exhausted`; the driven lane adds `retained` and `input_rejected` (§7). A reply the upstream cut short is `upstream_error`, never `invalid_reply`: a body stream that broke mid-read, and a Responses reply the adapter marked `UpstreamTruncated` because the upstream ended before `response.completed` — whose synthesized message would otherwise parse and be read as a verdict (issue #635) |
 | `GET /routes` | Each `routers[]` entry gains `judges`, omitted when empty — the ids consulted but never served |
 | `x-gateway-route-source` | Gains `llm-classifier` for a judged turn. The scorer's `ambiguous` still cannot reach a response |
 | One new benchmark arm | `dependency_envelope_driven`, the envelope walk for a stage router carrying a classifier |
@@ -915,6 +915,8 @@ strong_target = "claude-opus-4-8"
 weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5                 # required, as upstream
 threshold_step = 0.0
+unmatched_steps = 1                  # 0, 1, or 2 (#942); no effect while threshold_step is 0
+# judge_max_images = 0               # unset: every image goes to the judge (#942)
 classify_trigger = "every_request"   # or "user_turn", "new_session"
 message_hash_fallback = false
 max_output_tokens = 4096
@@ -1024,6 +1026,28 @@ itself is set (§5) — and so before any judge is reached.
 every driven type and on a classifier-form `[models.subagents]` — every table
 that makes internal calls carries its own copy. A `0` in any of them is a
 startup error naming the key, as before.
+
+**The judge options (#942).** `unmatched_steps` (capability only, default `1`) is
+how many times `threshold_step` is added for an unmatched verdict. libsy's
+constructor rejects a value above `2`, so `shunt check` does too.
+`judge_max_images` (capability, custom, and the subagents overlay; unset by
+default, so no limit) bounds the images placed directly in the latest user
+message. `0` replaces each with a text placeholder and still consults the judge.
+A positive limit never trims: libsy ends a judged drive over it with
+`InvalidRequest` before any call, and `drive` serves the entry's fail-open target
+(`strong_target`, or the first model of the `default_target` group). No judge
+call is charged and nothing is retained, in capability mode too. Images in a tool
+result, or in an opening message that is not the latest, are not counted; the
+latter still reach the judge, as do images in the other messages a
+`recent_turn_window` lets in and images in tool results there, the latest user
+message's included. The rest of the turn-by-turn behavior is in the LLM
+Classifier guide.
+
+A composite takes neither key. It has no `threshold_step` for `unmatched_steps`
+to multiply, and over the image limit it would skip both the scorer and the tier
+the session already holds and go to `stage.efficient_target`, even in a session
+held on the capable tier. Every other judge failure there keeps the held tier.
+`escalation` takes neither key either.
 
 ### Why the algorithm's own fallback is the policy
 
@@ -1270,7 +1294,8 @@ router's.
 `shunt.router.judge_calls{model, algorithm, outcome}` keeps the closed outcome
 set PR 4 defined — `decided`, `timeout`, `oversized`, `upstream_error`,
 `invalid_reply`, `translation_failed`, `budget_exhausted` — and the driven lane
-records `retained` for a turn answered from affinity with no call made.
+adds two for turns that made no call: `retained`, answered from affinity, and
+`input_rejected`, over `judge_max_images` (#942).
 `GET /routes` lists a driven entry's `targets` (the answer destinations: both
 tiers for capability and composite; for custom, every non-`judge` group's
 models, groups in name order and each group's ids in the order it declares

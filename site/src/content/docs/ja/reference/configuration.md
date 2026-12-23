@@ -799,9 +799,11 @@ strong_target = "claude-opus-4-8"
 weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5
 # threshold_step = 0.0
+# unmatched_steps = 1
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -814,7 +816,8 @@ base_threshold = 0.5
 | `strong_target` | ✅ 必須 | ジャッジが自信を持てなかったタスクが行くモデル id |
 | `weak_target` | ✅ 必須 | ジャッジが解けると見たタスクが行くモデル id |
 | `base_threshold` | ✅ 必須 | それでも `weak_target` に送る解決確率の下限。`(0.0, 1.0]` |
-| `threshold_step` | `0.0` | 有限かつ非負。不確実または一致しない判定には 1 回、サポート外の判定には 2 回加算されます。`base_threshold + 2 × threshold_step` は `1.0` 以下である必要があります |
+| `threshold_step` | `0.0` | 有限かつ非負。不確実な判定には 1 回、サポート外の判定には 2 回、一致しない判定には `unmatched_steps` 回（既定値は 1 回）加算されます。`base_threshold + 2 × threshold_step` は `1.0` 以下である必要があります |
+| `unmatched_steps` | `1` | 一致しない判定に `threshold_step` を加算する回数。`0`、`1`、`2` のいずれか。`threshold_step` が `0` の間は効果がありません |
 | `prompt` | パッケージのプロンプト | パッケージの capability プロンプトを置き換えます。スキーマは構造化出力の設定として別に送られるため、プロンプトに `{{RESPONSE_SCHEMA}}` を含めてはならず、空白だけでもいけません |
 
 **`mode = "custom"`** — プロンプトと JSON Schema を自分で与え、JSON Pointer が判定から
@@ -858,9 +861,11 @@ policy = { type = "target_selector", selector = "/target" }
 | `classify_trigger` | `every_request` | ジャッジを走らせるタイミング。`every_request` はツールの継続ターンも含めて毎ターン判定します。`user_turn` は新しい人間のユーザーターンごとに判定し、その間のツール呼び出しではそのターゲットを保持します。`new_session` は一度だけ判定し、セッション中はそのターゲットを使い続けます |
 | `message_hash_fallback` | `false` | セッション id を送らないクライアント向けに、最初のユーザーメッセージで保持のキーを取ります。`classify_trigger = "new_session"` が必要で、他のトリガーで設定すると起動エラーです |
 | `recent_turn_window` | 未設定 | 設定すると、ジャッジが追加で見る直近のターン数。最低でも `1` |
+| `judge_max_images` | 未設定（上限なし） | 最新のユーザーメッセージの画像のうち、ジャッジが見られる数。`0` ならテキストと画像ごとのプレースホルダーを送ります。正の上限は画像を切り詰めません。判定するターンが上限を超えると、ジャッジ呼び出しなしで既定のターゲットへ行き、結果は `input_rejected` です。classifier 形式の [`[models.subagents]`](#modelssubagentsオプション) でも使え、`escalation` と `composite` では使えません。[ジャッジが見る画像](/ja/guides/llm-classifier/#ジャッジが見る画像)を参照 |
 | `max_output_tokens` | `4096` | ジャッジの判定に対する完了トークンの上限。最低でも `1` |
 
-ジャッジ呼び出しがどのように失敗しても、あるいは `max_judge_calls` に拒否されても、ターンは
+ジャッジ呼び出しがどのように失敗しても、`max_judge_calls` に拒否されても、あるいは判定するターンが
+`judge_max_images` を超えても、ターンは
 アルゴリズムの既定値 — `capability` モードなら `strong_target`、`custom` モードなら
 `default_target` グループの最初のモデル — へ、ルートソース `classifier_fail_open` で行きます。
 `count_tokens` プローブがジャッジを呼ぶことはありません。保持、予算、プローブの挙動は

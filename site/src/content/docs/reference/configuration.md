@@ -988,9 +988,11 @@ strong_target = "claude-opus-4-8"
 weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5
 # threshold_step = 0.0
+# unmatched_steps = 1
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -1003,7 +1005,8 @@ base_threshold = 0.5
 | `strong_target` | ✅ required | Model id for a task the judge is not confident about |
 | `weak_target` | ✅ required | Model id for a task the judge expects to be solved |
 | `base_threshold` | ✅ required | Lowest solve probability that still routes to `weak_target`, in `(0.0, 1.0]` |
-| `threshold_step` | `0.0` | Finite and non-negative; added once for an uncertain or unmatched verdict and twice for an unsupported one. `base_threshold + 2 × threshold_step` must be at most `1.0` |
+| `threshold_step` | `0.0` | Finite and non-negative; added once for an uncertain verdict, twice for an unsupported one, and `unmatched_steps` times (once by default) for an unmatched one. `base_threshold + 2 × threshold_step` must be at most `1.0` |
+| `unmatched_steps` | `1` | How many times `threshold_step` is added for an unmatched verdict: `0`, `1`, or `2`. No effect while `threshold_step` is `0` |
 | `prompt` | packaged prompt | Replaces the packaged capability prompt. The schema is sent separately as structured-output configuration, so the prompt must not contain `{{RESPONSE_SCHEMA}}`, and must not be blank |
 
 **`mode = "custom"`** — you supply the prompt and the JSON Schema, and a JSON
@@ -1047,10 +1050,12 @@ Both modes share these, and the six [per-call bounds](#per-call-bounds):
 | `classify_trigger` | `every_request` | When the judge runs. `every_request` judges every turn, tool continuations included. `user_turn` judges each new human user turn and retains that target across the tool calls between them. `new_session` judges once and reuses that target for the session |
 | `message_hash_fallback` | `false` | Keys retention on the first user message, for clients that send no session id. Requires `classify_trigger = "new_session"`; setting it on another trigger is a startup error |
 | `recent_turn_window` | unset | When set, trailing turns the judge additionally sees. Must be at least `1` |
+| `judge_max_images` | unset (no limit) | Images in the latest user message the judge may see. `0` sends the text with a placeholder for each image. A positive limit does not trim: a judged turn over it goes to the default target without a judge call, as outcome `input_rejected`. Also accepted on the classifier form of [`[models.subagents]`](#modelssubagents-optional), not on `escalation` or `composite`. See [Images the judge sees](/guides/llm-classifier/#images-the-judge-sees) |
 | `max_output_tokens` | `4096` | Completion-token ceiling on the judge verdict. Must be at least `1` |
 
-A judge call that fails in any way, or that `max_judge_calls` refuses, sends the
-turn to the algorithm's default — `strong_target` in `capability` mode,
+When a judge call fails in any way or `max_judge_calls` refuses it, or when a judged
+turn is over `judge_max_images`, the turn goes to the algorithm's default —
+`strong_target` in `capability` mode,
 `default_target`'s first model in `custom` mode — under route source
 `classifier_fail_open`. A `count_tokens` probe never consults the judge. How
 retention, the budget, and probes behave is in the

@@ -779,9 +779,11 @@ strong_target = "claude-opus-4-8"
 weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5
 # threshold_step = 0.0
+# unmatched_steps = 1
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -794,7 +796,8 @@ base_threshold = 0.5
 | `strong_target` | ✅ 必填 | 裁判没有把握的任务去往的 model id |
 | `weak_target` | ✅ 必填 | 裁判认为能解决的任务去往的 model id |
 | `base_threshold` | ✅ 必填 | 仍然路由到 `weak_target` 的解决概率下限,取值范围 `(0.0, 1.0]` |
-| `threshold_step` | `0.0` | 有限且非负。对不确定或未匹配的判定加一次,对不受支持的判定加两次。`base_threshold + 2 × threshold_step` 必须不超过 `1.0` |
+| `threshold_step` | `0.0` | 有限且非负。对不确定的判定加一次,对不受支持的判定加两次,对未匹配的判定加 `unmatched_steps` 次(默认一次)。`base_threshold + 2 × threshold_step` 必须不超过 `1.0` |
+| `unmatched_steps` | `1` | 对未匹配的判定加几次 `threshold_step`:`0`、`1` 或 `2`。`threshold_step` 为 `0` 时不起作用 |
 | `prompt` | 内置提示词 | 替换内置的 capability 提示词。schema 作为结构化输出配置单独发送,所以提示词里不能含 `{{RESPONSE_SCHEMA}}`,也不能只有空白 |
 
 **`mode = "custom"`** —— 提示词和 JSON Schema 由你提供,再用一个 JSON Pointer 从判定里
@@ -836,9 +839,10 @@ policy = { type = "target_selector", selector = "/target" }
 | `classify_trigger` | `every_request` | 裁判何时运行。`every_request` 每轮都判定,包括工具续轮。`user_turn` 在每一个新的人类用户回合判定一次,并在其间的工具调用中沿用该目标。`new_session` 只判定一次,整个会话都复用该目标 |
 | `message_hash_fallback` | `false` | 为不发送会话 id 的客户端改用第一条用户消息作为保留键。需要 `classify_trigger = "new_session"`;在其他触发器上开启会导致启动错误 |
 | `recent_turn_window` | 未设置 | 设置后,裁判额外能看到的尾部回合数。至少为 `1` |
+| `judge_max_images` | 未设置(无上限) | 最新用户消息中裁判最多可看到的图片数。`0` 发送文本,并为每张图片放一个占位符。正数上限不会裁减图片:需要判定的回合超过上限时,不调用裁判,直接去往默认目标,结果为 `input_rejected`。classifier 形式的 [`[models.subagents]`](#modelssubagents可选) 也接受它,`escalation` 和 `composite` 不接受。见[裁判看到的图片](/zh-cn/guides/llm-classifier/#裁判看到的图片) |
 | `max_output_tokens` | `4096` | 裁判判定的完成 token 上限。至少为 `1` |
 
-裁判调用以任何方式失败,或被 `max_judge_calls` 拒绝时,该回合改走算法的默认目标 ——
+裁判调用以任何方式失败、被 `max_judge_calls` 拒绝,或需要判定的回合超过 `judge_max_images` 时,该回合改走算法的默认目标 ——
 `capability` 模式是 `strong_target`,`custom` 模式是 `default_target` 分组的第一个模型 ——
 路由来源为 `classifier_fail_open`。`count_tokens` 探测从不咨询裁判。保留、预算和探测的行为
 见 [LLM 分类器指南](/zh-cn/guides/llm-classifier/#裁判何时运行)。

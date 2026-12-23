@@ -64,6 +64,7 @@ pub(crate) fn check_subagents_buildable(
         custom.classify_trigger.to_libsy(),
         custom.message_hash_fallback,
         custom.recent_turn_window,
+        custom.judge_max_images,
         custom.max_output_tokens,
     )?;
     LlmTaskClassifier::new(LlmClassifierConfig::Custom {
@@ -142,10 +143,14 @@ fn composite_stage(stage: &CompositeStageConfig, mode: PickerMode) -> LibsyStage
 }
 
 fn capability_config(capability: &CapabilityClassifierConfig) -> TaskClassifierConfig {
+    let defaults = LlmCapabilityConfig::default();
     TaskClassifierConfig {
         judge: CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
             base_threshold: capability.base_threshold,
             threshold_step: capability.threshold_step,
+            unmatched_steps: capability
+                .unmatched_steps
+                .unwrap_or(defaults.unmatched_steps),
             contract: capability
                 .prompt
                 .as_ref()
@@ -153,11 +158,12 @@ fn capability_config(capability: &CapabilityClassifierConfig) -> TaskClassifierC
                     ClassifierContractConfig::default().with_prompt(prompt.clone())
                 }),
             max_output_tokens: capability.max_output_tokens,
-            ..LlmCapabilityConfig::default()
+            ..defaults
         }),
         classify_trigger: capability.classify_trigger.to_libsy(),
         message_hash_fallback: capability.message_hash_fallback,
         recent_turn_window: capability.recent_turn_window,
+        judge_max_images: capability.judge_max_images,
         ..TaskClassifierConfig::default()
     }
 }
@@ -170,13 +176,14 @@ fn custom_config_of(custom: &CustomClassifierConfig) -> Result<LibsyCustomConfig
         custom.classify_trigger.to_libsy(),
         custom.message_hash_fallback,
         custom.recent_turn_window,
+        custom.judge_max_images,
         custom.max_output_tokens,
     )
 }
 
 #[allow(
     clippy::too_many_arguments,
-    reason = "the router and overlay forms are separate config types with the same seven custom-classifier keys; one parameter list is what keeps their construction identical"
+    reason = "the router and overlay forms are separate config types with the same eight custom-classifier keys; one parameter list is what keeps their construction identical"
 )]
 fn custom_config(
     prompt: &str,
@@ -185,6 +192,7 @@ fn custom_config(
     classify_trigger: switchyard_libsy::ClassifyTrigger,
     message_hash_fallback: bool,
     recent_turn_window: Option<usize>,
+    judge_max_images: Option<usize>,
     max_output_tokens: u64,
 ) -> Result<LibsyCustomConfig, String> {
     let schema: Value = serde_json::from_str(response_schema)
@@ -198,6 +206,7 @@ fn custom_config(
     config.classify_trigger = classify_trigger;
     config.message_hash_fallback = message_hash_fallback;
     config.recent_turn_window = recent_turn_window;
+    config.judge_max_images = judge_max_images;
     config.max_output_tokens = max_output_tokens;
     Ok(config)
 }
@@ -330,6 +339,7 @@ pub(super) fn overlay_entry(classifier: &SubagentsClassifierConfig) -> Result<Dr
         custom.classify_trigger.to_libsy(),
         custom.message_hash_fallback,
         custom.recent_turn_window,
+        custom.judge_max_images,
         custom.max_output_tokens,
     )?;
     let algorithm = LlmTaskClassifier::new(LlmClassifierConfig::Custom {

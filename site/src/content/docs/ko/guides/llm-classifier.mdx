@@ -39,11 +39,16 @@ strong_target = "claude-opus-4-8"
 weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5
 # threshold_step = 0.0
+# unmatched_steps = 1
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # classify_trigger = "every_request"
 ```
 
-`threshold_step`은 판정 모델이 덜 확신하는 판정의 기준을 높입니다. 불확실하거나 매칭되지
-않은 판정에는 한 번, 지원되지 않는 판정에는 두 번 더해집니다. `prompt`는 패키지 capability
+`threshold_step`은 판정 모델이 덜 확신하는 판정의 기준을 높입니다. 불확실한 판정에는
+한 번, 지원되지 않는 판정에는 두 번, 매칭되지 않은 판정에는 기본으로 한 번 더해집니다. `unmatched_steps`(`0`, `1`,
+`2` 중 하나, 기본값 `1`)는 매칭되지 않은 판정, 곧 판정 모델의 capability 규칙 어디에도 맞지
+않은 판정에 몇 번 더할지를 바꿉니다. `2`면 지원되지 않는 판정만큼 엄격해지고 `0`이면 아무것도
+더하지 않습니다. `threshold_step`이 `0`이면 효과가 없습니다. `prompt`는 패키지 capability
 프롬프트를 대체합니다. 스키마는 구조화 출력 설정으로 따로 보내므로 프롬프트에
 `{{RESPONSE_SCHEMA}}`가 들어가면 안 됩니다.
 
@@ -104,6 +109,44 @@ policy = { type = "target_selector", selector = "/target" }
 결과는 `budget_exhausted`로 기록됩니다. classifier 형태의
 [`[models.subagents]`](/ko/guides/subagents/) 오버레이도 똑같이 동작합니다.
 
+## 판정 모델이 보는 이미지
+
+기본적으로 판정 모델은 최신 사용자 메시지에 직접 담긴 이미지를 모두 받습니다.
+`judge_max_images`는 두 모드 모두에서 이것을 바꿉니다.
+
+| `judge_max_images` | 판정 모델이 받는 것 |
+| :-- | :-- |
+| 설정 없음(기본값) | 모든 이미지. 한도가 없습니다 |
+| `0` | 텍스트와, 이미지마다 그 자리를 대신하는 `[image omitted]`. 턴은 판정을 따릅니다 |
+| 양수 | 그 개수까지는 모든 이미지. 넘으면 판정 모델을 부르지 않습니다 |
+
+양수 한도는 이미지를 **잘라 내지 않습니다**. 판정할 턴이 한도를 넘으면 대체 타깃으로 갑니다.
+`capability` 모드는 `strong_target`, `custom` 모드는 `default_target` 그룹의 첫 모델입니다.
+그래서 `capability` 모드에서 양수 한도를 낮게 잡으면 이미지가 많은 턴이
+`strong_target`, 곧 대개 더 비싼 모델로 갑니다.
+턴에 답하는 모델은 한도와 관계없이 언제나 이미지를 모두 받습니다.
+
+세는 이미지는 다음과 같습니다.
+
+- 최신 사용자 메시지에 직접 담긴 이미지만 셉니다. Claude Code가 읽은 이미지 파일처럼 도구
+  결과 안에 든 이미지는 세지 않습니다.
+- 최신 사용자 메시지가 첫 메시지가 아니면, 첫 메시지의 이미지는 세지 않으며 `0`일 때도 판정
+  모델에 그대로 갑니다. `recent_turn_window`를 설정하면 그 창 안의 다른 메시지에 든 이미지와,
+  최신 사용자 메시지를 포함해 그 안의 모든 도구 결과에 든 이미지도 마찬가지로 세지 않으며
+  `0`일 때도 판정 모델에 그대로 갑니다.
+
+한도를 넘으면 다음과 같이 동작합니다.
+
+- 라우트 소스는 `classifier_fail_open`, 판정 호출 결과는 `input_rejected`이며
+  `max_judge_calls`는 차감하지 않습니다.
+- `capability` 모드에서도 세션에 아무것도 보존하지 않으므로, 한도 안에 드는 다음 판정 턴이
+  판정 모델에 다시 묻습니다. `user_turn`(`[models.subagents]` 오버레이에서는 쓸 수
+  없습니다)에서는 앞선 사용자 턴이 보존한 타깃이 뒤따르는 도구
+  호출에 그대로 적용됩니다.
+- 이미지가 많은 사용자 메시지 뒤에 판정하는 도구 호출은 같은 메시지를 기준으로 판정합니다.
+  그래서 새 사용자 메시지가 올 때까지 역시 대체 타깃으로 갑니다. `recent_turn_window`를
+  설정하면, 첫 메시지가 아닌 메시지는 그 창을 벗어난 뒤로는 세지 않습니다.
+
 ## 판정이 오지 않으면
 
 판정 호출이 실패하거나(타임아웃, 크기 초과, 업스트림 오류, `400`) 답을 해석할 수 없으면
@@ -146,7 +189,7 @@ policy = { type = "target_selector", selector = "/target" }
 | :-- | :-- |
 | `llm-classifier` | 이 턴에 판정 모델이 답했고, 그 판정이 타깃을 골랐습니다 |
 | `classifier_retained` | `user_turn`이나 `new_session`에서 앞선 턴이 이미 얻은 타깃을 재생했으므로 판정 호출이 없었습니다 |
-| `classifier_fail_open` | 판정이 턴을 결정하지 못했습니다. 판정 모델이 실패했거나, 답을 쓸 수 없었거나, `max_judge_calls`가 호출을 거부해 기본 타깃이 응답했습니다 |
+| `classifier_fail_open` | 판정이 턴을 결정하지 못했습니다. 판정 모델이 실패했거나, 답을 쓸 수 없었거나, `max_judge_calls`가 호출을 거부했거나, 턴이 `judge_max_images`를 넘어 기본 타깃이 응답했습니다 |
 | `classifier_default` | 요청 본문이 없는 표면이 fail-open 타깃을 보고했습니다 |
 
 ## 타깃과 판정 모델

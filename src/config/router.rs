@@ -22,6 +22,7 @@ mod advisor;
 mod bounds;
 mod classifier;
 mod composite;
+mod judge_keys;
 mod prefill;
 mod random;
 mod stage;
@@ -41,6 +42,8 @@ pub use composite::{
     CompositeClassifierConfig, CompositeRouterConfig, CompositeStageConfig, CompositeTrigger,
 };
 pub use prefill::PrefillRouterConfig;
+
+pub(crate) use judge_keys::judge_max_images;
 
 // Shared with `crate::config::subagents::classifier`, whose classifier form
 // carries the same six bounds keys, the same `policy`/`classify_trigger`

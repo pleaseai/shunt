@@ -300,6 +300,24 @@ mod classifier {
         validate_overlay(classifier()).expect("the classifier overlay is well formed");
     }
 
+    /// The image limit is the custom classifier's key, so the overlay takes it;
+    /// `unmatched_steps` belongs to the capability rubric, which it does not use.
+    #[test]
+    fn the_overlay_takes_the_image_limit_and_not_unmatched_steps() {
+        let limited = overlay(&format!("judge_max_images = 0\n{CLASSIFIER}"));
+        let emitted = toml::to_string(&limited).expect("the overlay serializes");
+        assert!(emitted.contains("judge_max_images = 0"), "{emitted}");
+        validate_overlay(limited).expect("the image limit is well formed");
+
+        let emitted = toml::to_string(&classifier()).expect("the overlay serializes");
+        assert!(!emitted.contains("judge_max_images"), "{emitted}");
+
+        let error =
+            toml::from_str::<SubagentsConfig>(&format!("unmatched_steps = 1\n{CLASSIFIER}"))
+                .unwrap_err();
+        assert!(error.to_string().contains("unmatched_steps"), "{error}");
+    }
+
     /// Upstream's own page: "user_turn is not supported for sub-agent routing."
     #[test]
     fn a_user_turn_trigger_is_rejected() {
