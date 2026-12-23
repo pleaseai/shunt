@@ -203,8 +203,8 @@ pub(super) fn is_live(session: &StageSession, fingerprint: u64, now: Instant) ->
 /// Hash the router table a pinned decision was made under.
 ///
 /// `f64` is hashed through `to_bits` because it is not `Hash`, and the
-/// *effective* de-escalation threshold is hashed rather than the `Option` so
-/// that omitting the key and writing its default are the same table. Comparisons
+/// *effective* de-escalation threshold and cache penalty limit are hashed
+/// rather than the `Option`s so that omitting the key and writing its default are the same table. Comparisons
 /// only ever happen inside one process against one other fingerprint, so
 /// `DefaultHasher` not being stable across Rust versions does not matter — the
 /// store is never persisted.
@@ -219,6 +219,8 @@ pub(super) fn fingerprint(router: &StageRouterConfig) -> u64 {
         recent_turn_window,
         min_dwell_turns,
         deescalate_threshold: _,
+        cache_aware,
+        max_cache_penalty: _,
         session_ttl_seconds,
         capable_hold_turns,
         tool_semantics,
@@ -238,6 +240,8 @@ pub(super) fn fingerprint(router: &StageRouterConfig) -> u64 {
     picker.hash(&mut hasher);
     confidence_threshold.to_bits().hash(&mut hasher);
     router.deescalate_threshold().to_bits().hash(&mut hasher);
+    cache_aware.hash(&mut hasher);
+    router.max_cache_penalty().to_bits().hash(&mut hasher);
     recent_turn_window.hash(&mut hasher);
     min_dwell_turns.hash(&mut hasher);
     session_ttl_seconds.hash(&mut hasher);

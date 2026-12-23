@@ -85,6 +85,8 @@ pub(super) fn router() -> StageRouterConfig {
         recent_turn_window: 3,
         min_dwell_turns: 3,
         deescalate_threshold: None,
+        cache_aware: false,
+        max_cache_penalty: None,
         session_ttl_seconds: 3600,
         capable_hold_turns: 0,
         tool_semantics: Default::default(),
@@ -334,6 +336,46 @@ fn a_reconfigured_router_abandons_its_pins() {
         StageTier::Efficient,
         "a pin made under a different table must not bind the new one"
     );
+}
+
+/// Turning the check on, or moving its limit, is a table change. Writing the
+/// default limit out is not.
+#[test]
+fn a_reload_that_changes_a_cache_check_key_abandons_its_pins() {
+    let off = router();
+    let on = StageRouterConfig {
+        cache_aware: true,
+        ..router()
+    };
+    let written_default = StageRouterConfig {
+        max_cache_penalty: Some(crate::config::DEFAULT_MAX_CACHE_PENALTY),
+        ..on.clone()
+    };
+    let raised = StageRouterConfig {
+        max_cache_penalty: Some(4.0),
+        ..on.clone()
+    };
+
+    for (case, before, after, expected) in [
+        ("switched on", &off, &on, StageTier::Efficient),
+        ("switched off", &on, &off, StageTier::Efficient),
+        ("new limit", &on, &raised, StageTier::Efficient),
+        ("default written", &on, &written_default, StageTier::Capable),
+    ] {
+        let store = StageRouterStore::new();
+        pin(&store, before, capable(), 5);
+
+        let decision = store.apply_now(
+            "claude-auto",
+            Some(SESSION),
+            after,
+            efficient(0.6),
+            false,
+            Instant::now(),
+        );
+
+        assert_eq!(decision.tier, expected, "{case}");
+    }
 }
 
 #[test]
@@ -1293,6 +1335,8 @@ mod capable_hold {
             // the hold is the only thing the test can be measuring.
             min_dwell_turns: 0,
             deescalate_threshold: Some(0.5),
+            cache_aware: false,
+            max_cache_penalty: None,
             capable_hold_turns: turns,
             ..router()
         }
@@ -1470,6 +1514,8 @@ mod capable_hold {
         let router = StageRouterConfig {
             min_dwell_turns: 0,
             deescalate_threshold: Some(0.5),
+            cache_aware: false,
+            max_cache_penalty: None,
             ..router()
         };
         assert_eq!(router.capable_hold_turns, 0);

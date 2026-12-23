@@ -21,7 +21,7 @@ use crate::config::{Config, ConfigError, DecisionSettings};
 
 use super::{
     AdvisorRouterConfig, CallBounds, ClassifierPolicy, ClassifyTrigger, CompositeRouterConfig,
-    CustomClassifierConfig, LlmClassifierConfig, ANY_GROUP, JUDGE_GROUP,
+    CustomClassifierConfig, LlmClassifierConfig, StageRouterConfig, ANY_GROUP, JUDGE_GROUP,
 };
 use crate::config::SubagentsClassifierConfig;
 
@@ -106,6 +106,29 @@ impl Config {
         }
         for (key, judge) in classifier.named_judges() {
             self.validate_judge_is_injecting(model_id, &key, judge)?;
+        }
+        Ok(())
+    }
+
+    /// `cache_aware` and `max_cache_penalty` on a stage table.
+    pub(crate) fn validate_cache_check(
+        &self,
+        model_id: &str,
+        router: &StageRouterConfig,
+    ) -> Result<(), ConfigError> {
+        let Some(value) = router.max_cache_penalty else {
+            return Ok(());
+        };
+        if !(value.is_finite() && value >= 1.0) {
+            return Err(ConfigError::InvalidMaxCachePenalty {
+                model: model_id.to_string(),
+                value,
+            });
+        }
+        if !router.cache_aware {
+            return Err(ConfigError::MaxCachePenaltyWithoutCacheAware {
+                model: model_id.to_string(),
+            });
         }
         Ok(())
     }

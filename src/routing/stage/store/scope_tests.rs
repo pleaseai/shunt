@@ -58,6 +58,8 @@ fn router() -> StageRouterConfig {
         recent_turn_window: 3,
         min_dwell_turns: 3,
         deescalate_threshold: None,
+        cache_aware: false,
+        max_cache_penalty: None,
         session_ttl_seconds: 3600,
         capable_hold_turns: 0,
         tool_semantics: Default::default(),
