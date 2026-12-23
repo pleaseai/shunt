@@ -38,6 +38,8 @@ mod common;
 // Split only for the 500-line ceiling.
 #[path = "stage_router/cache_stay.rs"]
 mod cache_stay;
+#[path = "stage_router/cache_support.rs"]
+mod cache_support;
 
 const ROUTER_ID: &str = "claude-auto";
 const CAPABLE_UPSTREAM_MODEL: &str = "upstream-capable";

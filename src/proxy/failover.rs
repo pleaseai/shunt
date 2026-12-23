@@ -359,17 +359,47 @@ async fn forward_admitted(
             verdict.label(),
         );
         if let routing::judge::JudgeOutcome::Decided(tier) = verdict {
-            let target = tier.target(stage_cfg);
-            routes = routing::resolve_target_chain(&state.config, target, &outcome.model);
-            outcome.target = target.to_string();
-            outcome.source = crate::routing::outcome::RouteSource::Stage(
-                tier,
-                crate::routing::stage::StageSource::Scorer(
-                    switchyard_libsy::DecisionSource::LlmClassifier,
-                ),
-            );
-            if let Some(pin) = pending.as_mut() {
-                pin.set_tier(tier);
+            // A `cache_aware` router asks of the verdict what it asks of the
+            // scorer: is the move worth the prompt cache it loses? The body and
+            // the clock are the ones the scorer's check used.
+            let kept = pending
+                .as_ref()
+                .filter(|pin| {
+                    stage_cfg.cache_aware
+                        && state.stage_router.verdict_costs_too_much(
+                            pin,
+                            tier,
+                            &routing::stage::CacheCheck {
+                                config: &state.config,
+                                router: stage_cfg,
+                                prices: &state.spend_prices,
+                                request: body.json(),
+                                model: &outcome.model,
+                                prompt_bytes,
+                            },
+                            started_at,
+                        )
+                })
+                .map(|pin| pin.tier());
+            if let Some(current) = kept {
+                // The chain, the target, and the pin already name this tier.
+                outcome.source = crate::routing::outcome::RouteSource::Stage(
+                    current,
+                    crate::routing::stage::StageSource::CacheStay,
+                );
+            } else {
+                let target = tier.target(stage_cfg);
+                routes = routing::resolve_target_chain(&state.config, target, &outcome.model);
+                outcome.target = target.to_string();
+                outcome.source = crate::routing::outcome::RouteSource::Stage(
+                    tier,
+                    crate::routing::stage::StageSource::Scorer(
+                        switchyard_libsy::DecisionSource::LlmClassifier,
+                    ),
+                );
+                if let Some(pin) = pending.as_mut() {
+                    pin.set_tier(tier);
+                }
             }
         }
     }

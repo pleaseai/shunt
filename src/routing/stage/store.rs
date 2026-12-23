@@ -94,6 +94,15 @@ pub(crate) struct PendingPin {
 }
 
 impl PendingPin {
+    /// The tier this pin will record.
+    ///
+    /// On a turn that consults a judge this is the tier the session is on: such
+    /// a turn fell open, and [`resolve`] lets a fall-open stand over a live pin
+    /// only when the two agree.
+    pub(crate) fn tier(&self) -> StageTier {
+        self.session.tier
+    }
+
     /// Overwrite the tier this pin will record, after a judge verdict moved it.
     ///
     /// Resets `dwell_turns` to 1 when the tier actually changes from what
@@ -332,6 +341,27 @@ impl StageRouterStore {
                 },
             }),
         }
+    }
+
+    /// Whether `check` blocks the move a judge's `verdict` asks of the session
+    /// `pin` belongs to. A verdict for the tier the turn is already on moves
+    /// nothing.
+    pub(crate) fn verdict_costs_too_much(
+        &self,
+        pin: &PendingPin,
+        verdict: StageTier,
+        check: &CacheCheck<'_>,
+        now: Instant,
+    ) -> bool {
+        let from = pin.tier();
+        from != verdict
+            && self.move_costs_too_much(
+                &pin.key,
+                pin.session.fingerprint,
+                (from, verdict),
+                check,
+                now,
+            )
     }
 
     /// Whether `check` blocks a move of the session under `key` from one tier to

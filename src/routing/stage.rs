@@ -24,7 +24,7 @@ pub(crate) mod signals;
 pub(crate) mod store;
 pub(crate) mod vocabulary;
 
-use cache_check::CacheCheck;
+pub(crate) use cache_check::CacheCheck;
 pub(crate) use store::{StageBudget, StageRouterStore};
 
 use std::{cell::Cell, time::Instant};
@@ -77,8 +77,9 @@ pub(crate) enum StageSource {
     NoSignal,
     /// A pin held the tier and this turn's estimate did not earn a move.
     Sticky,
-    /// The estimate earned a move, and the `cache_aware` check held the tier
-    /// because the lost prompt cache would cost too much.
+    /// The estimate earned a move, or a judge asked for one, and the
+    /// `cache_aware` check held the tier because the lost prompt cache would
+    /// cost too much.
     CacheStay,
 }
 
