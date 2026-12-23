@@ -695,6 +695,11 @@ efficient_target = "claude-sonnet-4-6"
 | `deescalate_threshold` | `0.75` | 티어를 *내릴* 때 필요한 확신도. 기본값이 `confidence_threshold` 기본값보다 높아 내려가는 쪽이 더 어렵지만, 두 값은 각각 독립적으로 범위 검사되므로 `confidence_threshold`보다 낮은 값도 허용되며, 로드 시점에 경고가 남습니다 |
 | `session_ttl_seconds` | `3600` | 조용한 세션의 고정 티어가 유지되는 시간 |
 | `capable_hold_turns` | `0` | 신호로 상향 전환한 뒤 강한 티어를 유지하는 턴 수. 그 턴들은 라우트 소스 `capable_hold`로 보고되며, 유지는 증거가 아니어서 고정된 티어를 어느 방향으로도 옮기지 못합니다. 기본값 `0`은 고정 동작을 기존 그대로 두며, 업스트림 기본값은 `2`입니다 |
+| `cache_aware` | `false` | 프롬프트 캐시를 잃는 비용이 너무 큰 이동이면 세션을 현재 티어에 둡니다. 그런 턴은 라우트 소스 `cache_stay`로 보고됩니다. [이동의 캐시 비용 확인](/ko/guides/stage-router/#이동의-캐시-비용-확인) 참고 |
+| `max_cache_penalty` | `2.5` | 그 확인의 한도. 이동이 머무르는 것보다 비싸고, 캐시를 잃지 않았을 때 옮겨 갈 모델이 청구할 금액의 이 배수보다도 비싸면 막습니다. `1` 이상의 유한한 수여야 하며, `cache_aware = true` 없이 설정하면 시작 오류입니다 |
+
+`cache_aware`와 `max_cache_penalty`는 `type = "stage_router"`에서만 받습니다. `composite`나
+`auto` 항목에 둘 중 하나라도 쓰면 시작 오류입니다.
 
 #### `[models.router.tool_semantics]` (선택)
 
@@ -767,7 +772,8 @@ base_threshold = 0.5
 
 판정 타깃은 티어 타깃과 똑같이 한 홉 규칙을 지키며, **passthrough** 라우트로 해석되면
 안 됩니다 — 판정 호출에서는 호출자의 자격 증명이 제거되므로 그런 타깃은 시작 오류입니다.
-`auth = "none"`은 허용됩니다. 판정이 내려진 턴은 라우트 소스 `llm-classifier`로 보고되고,
+`auth = "none"`은 허용됩니다. 판정이 내려진 턴은 라우트 소스 `llm-classifier`로
+(`cache_aware`가 그 이동을 막았다면 `cache_stay`로) 보고되고,
 판정 실패는 종류를 가리지 않고 `fall_open`으로 해결됩니다. 판정 모델의 자격 증명, 입장
 심사, 실패가 어떻게 동작하는지는
 [스테이지 라우터 가이드](/ko/guides/stage-router/#판정-모델-폴백)에 있습니다.

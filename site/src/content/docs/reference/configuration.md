@@ -859,6 +859,11 @@ efficient_target = "claude-sonnet-4-6"
 | `deescalate_threshold` | `0.75` | Confidence required to move *down* a tier. The default sits above `confidence_threshold`'s, making the down direction the harder one, but the two are range-checked independently — a value below `confidence_threshold` is accepted, and warns at load |
 | `session_ttl_seconds` | `3600` | How long a quiet session's pinned tier survives |
 | `capable_hold_turns` | `0` | Turns the capable tier is held after a signal-driven escalation. Those turns report route source `capable_hold`, and a hold is not evidence — it cannot move a pinned tier in either direction. The default of `0` keeps pinning exactly as it was; upstream's own default is `2` |
+| `cache_aware` | `false` | Keeps the session on its tier when a move would cost too much in lost prompt cache. Such a turn reports route source `cache_stay`. See [Checking the cache cost of a move](/guides/stage-router/#checking-the-cache-cost-of-a-move) |
+| `max_cache_penalty` | `2.5` | The limit for that check. A move is blocked when it costs more than staying and more than this many times what the destination would charge if no cache were lost. Must be a finite number of at least `1`; setting it without `cache_aware = true` is a startup error |
+
+`cache_aware` and `max_cache_penalty` are accepted on `type = "stage_router"` only.
+Either key on a `composite` or `auto` entry is a startup error.
 
 #### `[models.router.tool_semantics]` (optional)
 
@@ -934,8 +939,9 @@ base_threshold = 0.5
 The judge target is held to the same one-hop rule as the tier targets, and must
 not resolve to a **passthrough** route — the caller's credential is stripped from
 a judge call, so such a target is a startup error. `auth = "none"` is accepted. A
-judged turn reports route source `llm-classifier`; a judge failure of any kind
-resolves as `fall_open`. How the judge's credential, admission, and failures
+judged turn reports route source `llm-classifier`, or `cache_stay` when
+`cache_aware` blocked its move; a judge failure of any kind resolves as
+`fall_open`. How the judge's credential, admission, and failures
 work is in the
 [stage router guide](/guides/stage-router/#the-judge-fallback).
 
