@@ -25,7 +25,7 @@ mod subagents;
 mod upstreams;
 
 pub use admin_keys::{AdminAccess, AdminCredential, AdminKey, AdminKeyring};
-pub use decision_model::DecisionModelConfig;
+pub use decision_model::{DecisionChoiceSetting, DecisionModelConfig, DecisionSettings};
 pub use exchange::ExchangeConfig;
 pub use http_tuning::{
     AccessControlConfig, LimitsConfig, RateLimitConfig, RateLimitsConfig, TimeoutsConfig,
@@ -3114,6 +3114,24 @@ pub enum ConfigError {
         model: String,
         key: &'static str,
         judge: String,
+    },
+    #[error("models entry {model} {key} does not apply to the decision model judge \"{judge}\"; remove it")]
+    DecisionJudgeSettingConflict {
+        model: String,
+        key: String,
+        judge: String,
+    },
+    #[error("models entry {model} {key} applies only to a decision model judge, and \"{judge}\" is a chat model")]
+    DecisionSettingsForChatJudge {
+        model: String,
+        key: String,
+        judge: String,
+    },
+    #[error("models entry {model} {key} {reason}")]
+    InvalidDecisionSetting {
+        model: String,
+        key: String,
+        reason: String,
     },
     #[error("models entry {model} has both a router and an upstream_model map; a router picks its own target, so the two are mutually exclusive")]
     RouterWithUpstreamMap { model: String },

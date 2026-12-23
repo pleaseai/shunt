@@ -23,14 +23,14 @@ use serde_json::Value;
 use switchyard_libsy::{
     AdvisorGate, Algorithm, CapabilityJudgeConfig, ClassifierContractConfig, CompositeJudgeConfig,
     CompositeRouter, CustomClassifierConfig as LibsyCustomConfig, CustomClassifierPolicy,
-    DecisionJudgeConfig, LlmCapabilityConfig, LlmClassifierConfig, LlmTaskClassifier, PickerMode,
-    RuntimeModels, StageRouterConfig as LibsyStageConfig, TaskClassifierConfig, ToolSemantics,
+    LlmCapabilityConfig, LlmClassifierConfig, LlmTaskClassifier, PickerMode, RuntimeModels,
+    StageRouterConfig as LibsyStageConfig, TaskClassifierConfig, ToolSemantics,
 };
 use switchyard_protocol::{Category, ModelId};
 
 use crate::config::{
     AdvisorRouterConfig, CapabilityClassifierConfig, ClassifierPolicy, ClassifyTrigger,
-    CompositeRouterConfig, CompositeStageConfig, CustomClassifierConfig,
+    CompositeRouterConfig, CompositeStageConfig, CustomClassifierConfig, DecisionSettings,
     LlmClassifierConfig as ShuntClassifierConfig, RouterConfig, SubagentsClassifierConfig,
     ToolSemanticsConfig, DEFAULT_MAX_OUTPUT_TOKENS,
 };
@@ -119,11 +119,25 @@ fn build_composite(
     composite: &CompositeRouterConfig,
     decision_judge: bool,
 ) -> Result<CompositeRouter, String> {
+    // Upstream runs one of two independent stage profiles: the first after an
+    // efficient verdict (or none), the second after a capable one.
+    CompositeRouter::new(
+        CompositeJudgeConfig::Capability(composite_judge(composite, decision_judge)?),
+        composite_stage(&composite.stage, PickerMode::EfficientFirst),
+        composite_stage(&composite.stage, PickerMode::CapableFirst),
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn composite_judge(
+    composite: &CompositeRouterConfig,
+    decision_judge: bool,
+) -> Result<TaskClassifierConfig, String> {
     let judge_config = if decision_judge {
-        CapabilityJudgeConfig::Decision(DecisionJudgeConfig {
-            cutoff: Some(COMPOSITE_DECISION_CUTOFF),
-            ..DecisionJudgeConfig::default()
-        })
+        decision_judge_config(
+            composite.classifier.decision.as_ref(),
+            Some(COMPOSITE_DECISION_CUTOFF),
+        )
     } else {
         CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
             base_threshold: chat_threshold(composite.classifier.base_threshold)?,
@@ -131,7 +145,7 @@ fn build_composite(
             ..LlmCapabilityConfig::default()
         })
     };
-    let judge = TaskClassifierConfig {
+    Ok(TaskClassifierConfig {
         judge: judge_config,
         classify_trigger: composite
             .classifier
@@ -140,15 +154,7 @@ fn build_composite(
             .to_libsy(),
         message_hash_fallback: composite.classifier.message_hash_fallback,
         ..TaskClassifierConfig::default()
-    };
-    // Upstream runs one of two independent stage profiles: the first after an
-    // efficient verdict (or none), the second after a capable one.
-    CompositeRouter::new(
-        CompositeJudgeConfig::Capability(judge),
-        composite_stage(&composite.stage, PickerMode::EfficientFirst),
-        composite_stage(&composite.stage, PickerMode::CapableFirst),
-    )
-    .map_err(|error| error.to_string())
+    })
 }
 
 fn composite_stage(stage: &CompositeStageConfig, mode: PickerMode) -> LibsyStageConfig {
@@ -168,17 +174,25 @@ fn chat_threshold(base_threshold: Option<f64>) -> Result<f64, String> {
     base_threshold.ok_or_else(|| "base_threshold is required for a chat-model judge".to_string())
 }
 
+fn decision_judge_config(
+    settings: Option<&DecisionSettings>,
+    default_cutoff: Option<f64>,
+) -> CapabilityJudgeConfig {
+    let settings = settings.cloned().unwrap_or_default();
+    CapabilityJudgeConfig::Decision(settings.to_libsy(default_cutoff))
+}
+
 fn capability_config(
     capability: &CapabilityClassifierConfig,
     decision_judge: bool,
 ) -> Result<TaskClassifierConfig, String> {
     let defaults = LlmCapabilityConfig::default();
     let judge = if decision_judge {
-        CapabilityJudgeConfig::Decision(DecisionJudgeConfig::default())
+        decision_judge_config(capability.decision.as_ref(), None)
     } else {
         CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
             base_threshold: chat_threshold(capability.base_threshold)?,
-            threshold_step: capability.threshold_step,
+            threshold_step: capability.threshold_step(),
             unmatched_steps: capability
                 .unmatched_steps
                 .unwrap_or(defaults.unmatched_steps),
@@ -188,7 +202,7 @@ fn capability_config(
                 .map_or_else(ClassifierContractConfig::default, |prompt| {
                     ClassifierContractConfig::default().with_prompt(prompt.clone())
                 }),
-            max_output_tokens: capability.max_output_tokens,
+            max_output_tokens: capability.max_output_tokens(),
             ..defaults
         })
     };
@@ -516,3 +530,7 @@ fn group_models(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod tests;

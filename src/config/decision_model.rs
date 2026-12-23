@@ -3,7 +3,10 @@
 //! It is not a route, a provider, or a `[[models]]` entry. Only the judge of a
 //! composite router or of a capability classifier may name it.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
+use switchyard_libsy::{DecisionChoice, DecisionJudgeConfig};
 
 use super::{url_uses_safe_transport, Config, ConfigError, LlmClassifierConfig, RouterConfig};
 use crate::routing::strip_context_window_hint;
@@ -19,6 +22,98 @@ pub struct DecisionModelConfig {
     pub api_key_env: String,
     /// Model name sent to the service.
     pub model: String,
+}
+
+/// The `decision` table beside a decision model judge. An unset key keeps the
+/// router's default.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionSettings {
+    /// The turn is capable when the compared probability is above this.
+    #[serde(
+        default,
+        deserialize_with = "super::router::cutoff",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub cutoff: Option<f64>,
+    /// Replaces the default instructions.
+    #[serde(
+        default,
+        deserialize_with = "super::router::instructions",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub instructions: Option<String>,
+    /// The choice whose probability is compared with `cutoff`.
+    #[serde(
+        default,
+        deserialize_with = "super::router::apply_cutoff_to",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub apply_cutoff_to: Option<String>,
+    /// Replaces the default choices. Tables, so last.
+    #[serde(
+        default,
+        deserialize_with = "super::router::choices",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub choices: Option<Vec<DecisionChoiceSetting>>,
+}
+
+/// One entry of `decision.choices`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DecisionChoiceSetting {
+    pub id: String,
+    pub description: String,
+}
+
+impl DecisionSettings {
+    /// libsy's judge settings, with `default_cutoff` for an unset `cutoff`.
+    /// `None` there keeps libsy's own.
+    pub(crate) fn to_libsy(&self, default_cutoff: Option<f64>) -> DecisionJudgeConfig {
+        let mut config = DecisionJudgeConfig {
+            cutoff: self.cutoff.or(default_cutoff),
+            instructions: self.instructions.clone(),
+            ..DecisionJudgeConfig::default()
+        };
+        if let Some(choices) = &self.choices {
+            config.choices = choices
+                .iter()
+                .map(|choice| DecisionChoice {
+                    id: choice.id.clone(),
+                    description: choice.description.clone(),
+                })
+                .collect();
+        }
+        if let Some(id) = &self.apply_cutoff_to {
+            config.apply_cutoff_to.clone_from(id);
+        }
+        config
+    }
+
+    /// The key at fault and why. These are libsy's rules, spelled here so the
+    /// error names shunt's setting.
+    pub(crate) fn problem(&self) -> Option<(&'static str, String)> {
+        let config = self.to_libsy(None);
+        // NaN is in no range, so it is refused too.
+        if config.cutoff.is_some_and(|v| !(0.0..=1.0).contains(&v)) {
+            return Some(("cutoff", "must be between 0 and 1".to_string()));
+        }
+        if config.choices.is_empty() {
+            return Some(("choices", "must not be empty".to_string()));
+        }
+        let mut ids = BTreeSet::new();
+        for choice in &config.choices {
+            if !ids.insert(choice.id.as_str()) {
+                return Some(("choices", format!("repeats the id {:?}", choice.id)));
+            }
+        }
+        if !ids.contains(config.apply_cutoff_to.as_str()) {
+            let reason = format!("{:?} names no choice", config.apply_cutoff_to);
+            return Some(("apply_cutoff_to", reason));
+        }
+        None
+    }
 }
 
 impl Config {

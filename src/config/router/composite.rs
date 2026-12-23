@@ -26,6 +26,7 @@ use super::bounds::{
 };
 use super::classifier::ClassifyTrigger;
 use super::stage::ToolSemanticsConfig;
+use crate::config::DecisionSettings;
 
 /// `[models.router]` with `type = "composite"`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -75,6 +76,14 @@ pub struct CompositeClassifierConfig {
     /// standalone classifier's affinity map.
     #[serde(default, skip_serializing_if = "is_false")]
     pub message_hash_fallback: bool,
+    /// `[models.router.classifier.decision]`, for a decision model judge only.
+    /// A table, so last.
+    #[serde(
+        default,
+        deserialize_with = "super::judge_keys::classifier_decision",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub decision: Option<DecisionSettings>,
 }
 
 /// `[models.router.stage]` on a composite entry.
