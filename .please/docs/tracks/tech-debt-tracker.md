@@ -44,6 +44,8 @@
 | TD-042 | escalation-return-20261223 | The `escalation_fallback` row of the escalation guide says a weak turn that failed falls back, but upstream 5xx and connection failures are relayed (all four languages) (#949) | Low | 2026-12-23 |
 | TD-043 | classifier-judge-options-20261223 | A malformed value for an older router key, such as `base_threshold`, fails the load without naming the key; `src/config/router/judge_keys.rs` covers only the two newest keys (#951) | Low | 2026-12-23 |
 | TD-044 | classifier-judge-options-20261223 | The doc comment on `RouteSource::DrivenFailOpen` (`src/routing/outcome.rs`) does not mention a turn over `judge_max_images` (#952) | Low | 2026-12-23 |
+| TD-045 | decision-model-judge-20261223 | A decision model name that matches a `[[route_prefixes]]` prefix or a `[[server.codex_endpoint.routes]]` model is not rejected at load | Low | 2026-12-24 |
+| TD-046 | decision-model-judge-20261223 | `src/config/router/classifier.rs` (543 lines) and `src/routing/driven/build.rs` (540) exceed the 500-line guideline | Low | 2026-12-24 |
 
 ## Resolved
 

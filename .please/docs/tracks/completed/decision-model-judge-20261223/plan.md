@@ -159,6 +159,7 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Evidence: `cargo test --all-features --workspace --no-fail-fast` -> 5084 passed, 3 failed (`responses_chain_stream`, as before), 2 ignored; driven_lane 52 passed; the billing and pricing-row tests failed under temporary mutations (commit fba80407)
 - [x] (2026-12-23 23:01 KST) T007 Document decision judges in every maintained language
   Evidence: site `npm run build` -> 225 pages; `npm run lint:docs` -> 134 files clean; 848 fragment links on the changed pages resolve; `shunt check` on 21 example configs -> 0 failed, with TOML identical across the four languages apart from comments (commit f3e68d2a)
+- [x] (2026-12-24 02:04 KST) Review-stage commits (SHA: `29581d3c`, `39b47276`, `2d52d78a`, `bc669cd9`, `11407d21`)
 
 ## Decision Log
 
@@ -184,3 +185,31 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Evidence: `every_header_producing_site_is_classified` failed for `src/routing/serve/decision.rs` until it was listed as allowlist-built
 - Observation: reqwest applied `HTTP_PROXY` to a loopback `http` endpoint, so the key would have left the machine in clear text
   Evidence: `a_loopback_service_is_called_without_the_host_proxy` failed without the fix: the proxy received `/v1/decisions`
+
+## Outcomes & Retrospective
+
+### What Was Shipped
+
+- `[decision_models.<name>]`: a decision model that can judge but cannot answer a turn, is not listed to clients, and has its own key.
+- Decision model judges on the composite router and the capability classifier, with an optional `decision` table (`cutoff`, `instructions`, `choices`, `apply_cutoff_to`).
+- A System One client that stays within the entry's judge limits, follows no redirects, and is billed to the caller whose turn it judged.
+- A corrected judge outcome on a composite router: a failed judge call counts as a failure even when the stage signals decide the turn. This applies to chat-model judges too.
+- The guides, the configuration reference, and the README in four languages, `docs/routing-algorithms.md`, and an ADR-0005 amendment.
+
+### What Went Well
+
+- Checking each new test under a temporary mutation showed that it can fail, including the redirect, stored-key, and proxy tests.
+- Builds of `main` and this branch answered 160 identical turns the same way with no decision model configured, with the same upstream requests and logs.
+
+### What Could Improve
+
+- The outcome label for an overruled judge failure was found in review, not in T005, whose tests checked the route but not the metric.
+- An `api_key_env` value holding `NAME=value` loaded without an error until review found it. Try each way a value can be wrong, as the previous track also noted.
+- The first side-by-side run compared one build with itself, and the next used a mock whose verdicts were all invalid. Check that the two binaries differ and that the success path is reached before reading "no differences".
+- greptile did not run in any round: the local Node 26.4.0 is missing `libada.3.dylib`.
+- No live decision service was called, and latency, cost, and agreement with a chat-model judge are not compared.
+
+### Tech Debt Created
+
+- TD-045: a decision model name that matches a `[[route_prefixes]]` prefix or a `[[server.codex_endpoint.routes]]` model is not rejected at load.
+- TD-046: `src/config/router/classifier.rs` and `src/routing/driven/build.rs` are over the 500-line guideline.

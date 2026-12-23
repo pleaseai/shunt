@@ -1,9 +1,9 @@
 {
   "track_id": "decision-model-judge-20261223",
   "type": "feature",
-  "status": "in_progress",
+  "status": "completed",
   "created_at": "2026-12-23T11:24:10Z",
-  "updated_at": "2026-12-23T11:46:56Z",
+  "updated_at": "2026-12-23T17:04:50Z",
   "issue": "#943",
   "pr": "#953",
   "project": "2",
