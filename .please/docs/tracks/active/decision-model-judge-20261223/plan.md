@@ -128,7 +128,7 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 
 ### Automated Tests
 
-- [x] `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all-features --workspace` pass.
+- [x] `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all-features --workspace` pass in CI. On this macOS host the test run is not green: see the first entry of Surprises & Discoveries.
 - [x] `cargo bench --no-run --features bench` compiles, because one benchmark builds the classifier settings directly.
 
 ### Manual Testing
@@ -178,8 +178,8 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 
 ## Surprises & Discoveries
 
-- Observation: three tests in `tests/responses_chain_stream.rs` fail on this macOS host, where connecting to a bound, non-listening port does not refuse
-  Evidence: `refused_port_is_deterministically_refused` panics at line 181 before any gateway code runs; the full run was 5054 passed, 3 failed, 2 ignored
+- Observation: tests in `tests/responses_chain_stream.rs` fail on this macOS host for two reasons unrelated to this track. Connecting to a bound, non-listening port times out instead of being refused, and `a_body_error_after_message_stop_ends_the_relay_silently` is flaky
+  Evidence: `refused_port_is_deterministically_refused` panics at line 181 before any gateway code runs; the full run was 5054 passed, 3 failed, 2 ignored. The flaky test failed 6 of 25 runs on this branch and 11 of 25 on a binary built before it
 - Observation: a source file that returns a `HeaderMap` must be listed in the header tripwire in `src/auth/slots/tests.rs`
   Evidence: `every_header_producing_site_is_classified` failed for `src/routing/serve/decision.rs` until it was listed as allowlist-built
 - Observation: reqwest applied `HTTP_PROXY` to a loopback `http` endpoint, so the key would have left the machine in clear text
