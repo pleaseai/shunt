@@ -76,13 +76,13 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Validation: AC-001 to AC-004, AC-007, AC-009, and AC-010 hold against a mock service. The service receives only its own key, a redirect target receives nothing, and an unset key causes the fallback instead of using another stored credential. A turn or token count without gateway authentication makes no decision call. A chat-model judge receives the same request as before.
   Method: `cargo test --all-features --test driven_lane`
   STOP: the System One format in the upstream client differs from the provider's published reference.
-- [ ] T004 Hold decision calls to the entry's judge limits (file: src/routing/serve/decision.rs) (depends on T003) [FR-7, AC-008, AC-012]
+- [x] T004 Hold decision calls to the entry's judge limits (file: src/routing/serve/decision.rs) (depends on T003) [FR-7, AC-008, AC-012]
   Validation: AC-008 and AC-012 hold, including a service that sends headers and then stalls. A reply over `judge_max_response_bytes` causes the fallback, and each case appears in the judge metrics under its own outcome.
   Method: `cargo test --all-features --test driven_lane`
-- [ ] T005 Set a composite router's fallback tier from the decision model (file: src/routing/driven/build.rs) (depends on T003) [FR-2, FR-3, FR-4, FR-6, AC-005, AC-006, AC-011]
+- [x] T005 Set a composite router's fallback tier from the decision model (file: src/routing/driven/build.rs) (depends on T003) [FR-2, FR-3, FR-4, FR-6, AC-005, AC-006, AC-011]
   Validation: AC-005, AC-006, and AC-011 hold, and a turn the decision model settled reports its tier and source the way a turn settled by a chat-model judge does. A reload that switches the judge between the two kinds takes effect on the next turn.
   Method: `cargo test --all-features --test driven_lane`
-- [ ] T006 Charge decision calls to the caller at the configured price (file: src/config.rs) (depends on T003) [FR-8, AC-013]
+- [x] T006 Charge decision calls to the caller at the configured price (file: src/config.rs) (depends on T003) [FR-8, AC-013]
   Validation: AC-013 holds with a pricing override that names the decision model, that row loads without the unused-row warning, and a reply without usage is billed by the existing reply-size estimate.
   Method: `cargo test --all-features` for the spend and pricing tests
 - [ ] T007 Document decision judges in every maintained language (file: site/src/content/docs/guides/llm-classifier.mdx) (depends on T004, T005, T006) [FR-10, AC-019, AC-020]
@@ -151,9 +151,12 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Evidence: `cargo test --all-features config::router` -> 55 passed, including the AC-014, AC-015, and AC-016 tests; `config::` 521 passed; driven_lane 33, router_surface 15, check_cli 11 passed
 - [x] (2026-12-23 22:16 KST) T003 Route a capability classifier turn by the decision model's probability
   Evidence: `cargo test --all-features --test driven_lane` -> 40 passed; workspace 5071 passed, 2 failed (`responses_chain_stream`), 2 ignored; redirect, stored-key, and unauthenticated tests each failed under a temporary mutation (commit ab6287df)
-- [ ] T004 Hold decision calls to the entry's judge limits
-- [ ] T005 Set a composite router's fallback tier from the decision model
-- [ ] T006 Charge decision calls to the caller at the configured price
+- [x] (2026-12-23 22:23 KST) T004 Hold decision calls to the entry's judge limits
+  Evidence: `cargo test --all-features --test driven_lane` -> 44 passed; the stall, byte-limit, and proxy tests each failed under a temporary mutation (commit b73ca2ef)
+- [x] (2026-12-23 22:28 KST) T005 Set a composite router's fallback tier from the decision model
+  Evidence: `cargo test --all-features --test driven_lane` -> 49 passed; no production change was needed; all five new tests failed under a temporary mutation (commit c22fa3a4)
+- [x] (2026-12-23 22:53 KST) T006 Charge decision calls to the caller at the configured price
+  Evidence: `cargo test --all-features --workspace --no-fail-fast` -> 5084 passed, 3 failed (`responses_chain_stream`, as before), 2 ignored; driven_lane 52 passed; the billing and pricing-row tests failed under temporary mutations (commit fba80407)
 - [ ] T007 Document decision judges in every maintained language
 
 ## Decision Log
@@ -168,6 +171,9 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 - Decision: The System One format may be implemented as the upstream client has it; the STOP condition of T003 does not apply
   Rationale: OpenRouter's published OpenAPI schema for `/api/alpha/decisions` takes `model`, `state` (string, object, or array), and `questions` with `type`, `instructions`, and `criteria`, and its example reply carries `answers.<id>.{type, choice, probabilities, confidence}` and `usage.{input_tokens, output_tokens}`. This was read from the reference; no live call was made.
   Date/Author: 2026-12-23 / Claude
+- Decision: An override row on a decision model may also name the router's id, and a row for a decision model that no router asks still warns
+  Rationale: the price lookup falls back to the client model, so the router's id does price the call, as for a chat judge; an unasked decision model prices nothing
+  Date/Author: 2026-12-23 / implement-executor
 
 ## Surprises & Discoveries
 
@@ -175,3 +181,5 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Evidence: `refused_port_is_deterministically_refused` panics at line 181 before any gateway code runs; the full run was 5054 passed, 3 failed, 2 ignored
 - Observation: a source file that returns a `HeaderMap` must be listed in the header tripwire in `src/auth/slots/tests.rs`
   Evidence: `every_header_producing_site_is_classified` failed for `src/routing/serve/decision.rs` until it was listed as allowlist-built
+- Observation: reqwest applied `HTTP_PROXY` to a loopback `http` endpoint, so the key would have left the machine in clear text
+  Evidence: `a_loopback_service_is_called_without_the_host_proxy` failed without the fix: the proxy received `/v1/decisions`
