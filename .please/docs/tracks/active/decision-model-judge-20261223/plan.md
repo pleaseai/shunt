@@ -69,7 +69,7 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 - [x] T001 Register a decision model that only a supported judge can name (file: src/config/decision_model.rs) [FR-1, FR-2, AC-017, AC-018, AC-021]
   Validation: a configuration with a decision model as the judge of a composite router or a capability classifier, and no `base_threshold`, passes `shunt check`, while a chat-model judge without `base_threshold` still fails the load. Naming it as an answering target or as any other judge fails the load, as does an unsafe endpoint or a name already in use, and each error names the setting. The model is absent from `/v1/models`, a judge written with a `[1m]` suffix is still recognized, and the load logs no warning that the judge falls back to the default provider.
   Method: `cargo test --all-features config::` plus the `/v1/models` integration test
-- [ ] T002 Accept decision settings and reject conflicting ones (file: src/config/router/validate.rs) (depends on T001) [FR-5, FR-9, NFR-1, AC-014, AC-015, AC-016]
+- [x] T002 Accept decision settings and reject conflicting ones (file: src/config/router/validate.rs) (depends on T001) [FR-5, FR-9, NFR-1, AC-014, AC-015, AC-016]
   Validation: AC-014, AC-015, and AC-016 each fail the load with an error that names the setting, and a configuration that uses only chat-model judges loads to the same values as before.
   Method: `cargo test --all-features config::router`
 - [ ] T003 Route a capability classifier turn by the decision model's probability (file: src/routing/serve/decision.rs) (depends on T002) [FR-3, FR-4, FR-6, NFR-1, NFR-2, NFR-3, AC-001, AC-002, AC-003, AC-004, AC-007, AC-009, AC-010]
@@ -147,7 +147,8 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 
 - [x] (2026-12-23 21:09 KST) T001 Register a decision model that only a supported judge can name
   Evidence: `cargo test --all-features config::` -> 515 lib tests passed; `--test driven_lane` -> 33 passed, including the `/v1/models` test (commit 30c9fb27)
-- [ ] T002 Accept decision settings and reject conflicting ones
+- [x] (2026-12-23 21:31 KST) T002 Accept decision settings and reject conflicting ones
+  Evidence: `cargo test --all-features config::router` -> 55 passed, including the AC-014, AC-015, and AC-016 tests; `config::` 521 passed; driven_lane 33, router_surface 15, check_cli 11 passed
 - [ ] T003 Route a capability classifier turn by the decision model's probability
 - [ ] T004 Hold decision calls to the entry's judge limits
 - [ ] T005 Set a composite router's fallback tier from the decision model
@@ -159,6 +160,9 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 - Decision: Register decision models in their own `[decision_models.<name>]` table
   Rationale: keeps them out of routing and the model list without a new provider kind
   Date/Author: 2026-12-23 / Claude
+- Decision: A `decision` table beside a chat-model judge fails the load even when it sets nothing
+  Rationale: the table has no meaning there, and accepting it would hide a mistaken judge name
+  Date/Author: 2026-12-23 / implement-executor
 
 ## Surprises & Discoveries
 
