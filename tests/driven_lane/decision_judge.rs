@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use shunt::config::{Config, DecisionModelConfig};
 use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
 
-use crate::judge_harness::driven::{lane_config_with, only_request_body, Entry};
+use crate::judge_harness::driven::{lane_config_with, only_request_body, Entry, Judge};
 use crate::judge_harness::{
     can_bind_loopback, client, env, start_gateway, tier_reply, TestGateway, CAPABLE_UPSTREAM_MODEL,
     CLIENT_TOKEN, EFFICIENT_UPSTREAM_MODEL, SESSION,
@@ -75,12 +75,23 @@ judge_timeout_ms = 2000
 {decision}
 "#
         );
+        start_gateway(self.config(&router, &[], key_env, tweak)).await
+    }
+
+    /// Any `[models.router]`, on these tiers and with `decide` registered.
+    pub(crate) fn config(
+        &self,
+        router: &str,
+        judges: &[Judge],
+        key_env: &str,
+        tweak: impl FnOnce(&mut Config),
+    ) -> Config {
         let endpoint = format!("{}/v1/decisions", self.service.uri());
-        start_gateway(lane_config_with(
+        lane_config_with(
             &self.capable,
             &self.efficient,
-            &[],
-            Entry::Router(&router),
+            judges,
+            Entry::Router(router),
             |config| {
                 config.decision_models.insert(
                     "decide".to_string(),
@@ -92,8 +103,7 @@ judge_timeout_ms = 2000
                 );
                 tweak(config);
             },
-        ))
-        .await
+        )
     }
 
     pub(crate) async fn calls(&self) -> usize {
