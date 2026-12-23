@@ -77,7 +77,7 @@ The spec's Out of Scope list applies. Considered and not built:
 - [x] `cargo fmt --all --check`
 - [x] `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features --workspace`, both with `PYO3_PYTHON` set
 - [x] One live run against loopback mocks, `shunt check` included: a turn at 0, a turn over a limit of 1, and the same turns with the keys absent
-- [x] No test failures beyond the two in `tests/responses_chain_stream.rs` already tracked in #614
+- [x] No test failures beyond the three in `tests/responses_chain_stream.rs` already tracked in #614
 
 ## Review Focus
 
@@ -91,6 +91,7 @@ The spec's Out of Scope list applies. Considered and not built:
   Evidence: same two test runs; dropping the pass-through or the outcome label turned 4 of the 7 `judge_options` tests red; live in JSON and stream, 0 sent the judge `[image omitted]` twice while the answering model got both images, and two images at a limit of 1 went to strong with no judge call and outcome `input_rejected`
 - [x] (2026-12-23 18:34 KST) T003
   Evidence: `bun run build` in `site/` → 225 pages, exit 0; the 16 listed pages mention `judge_max_images` or `input_rejected`; 44 links into the new and overlay sections resolve
+- [x] (2026-12-23 19:38 KST) Review-stage commits (SHA: `fb25f280`, `21c90630`)
 
 ## Decision Log
 
@@ -101,3 +102,30 @@ The spec's Out of Scope list applies. Considered and not built:
 ## Surprises & Discoveries
 
 - With `recent_turn_window` set, images in other messages inside the window, tool results included, still reach the judge at `judge_max_images = 0`. The spec named only the opening message; the guide now says both.
+
+## Outcomes & Retrospective
+
+### What Was Shipped
+
+- `unmatched_steps` on the capability classifier: how strictly an unmatched verdict is treated.
+- `judge_max_images` on the capability, custom, and subagents classifiers: how many images from the latest user message may reach the judge.
+- The judge outcome `input_rejected` for a turn over the image limit, which makes no judge call and spends no judge allowance.
+- Load errors that name either key when its value is malformed.
+- The guides and configuration reference in four languages, and `docs/routing-algorithms.md`.
+
+### What Went Well
+
+- libsy already implemented both settings, so shunt passes them through and has no image-counting rule of its own to keep in step.
+- The old and the new build answered 224 identical requests the same way when neither key was set. The same script reported 40 differences in 128 requests when both keys were set, so it can detect one.
+
+### What Could Improve
+
+- FR-6 was reported as met before malformed values were tried. A negative, quoted, or too large value was refused without naming the key; the first review round found it. Try each way a value can be wrong, not only the range check.
+- Most confirmed review findings were statements in the docs that left out a condition, such as what `recent_turn_window` lets through at a limit of `0`.
+- greptile did not run in any round: the local Node 26.4.0 is missing `libada.3.dylib`. Earlier tracks recorded the same gap.
+
+### Tech Debt Created
+
+- TD-044: the doc comment on `RouteSource::DrivenFailOpen` does not mention a turn over `judge_max_images`.
+
+Found during this track and also present on `main`: TD-043 (older router keys are not named in the load error for a malformed value).
