@@ -233,8 +233,12 @@ impl Retention {
         };
         let mut held = self.lock();
         let class = held.class_mut(&key);
-        // A latched session with no record was evicted here, not by libsy: it
-        // has had at least the turn that escalated it.
+        // A latched session with no record was evicted here, or its escalating
+        // drive was abandoned. The count restarts at the turn that escalated
+        // it. After an eviction that can be too low: a probe can then name
+        // `strong` after the hard limit has returned the session, until a weak
+        // turn clears the record or a new escalation replaces it. Recording
+        // nothing would misname every strong turn still to come instead.
         let counted = class.get(&key).map_or(1, |held| held.strong_turns);
         let strong_turns = match step {
             LatchStep::Escalated => 1,

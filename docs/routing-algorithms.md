@@ -1208,6 +1208,12 @@ real turn's routing:
   that disconnects) after libsy has written its state records nothing. The next
   completed turn records it.
 
+The next completed turn does not restore one thing: the strong turns an
+`escalation` record loses to an eviction or an abandoned drive. Under
+`strong_max_calls` the record's count is then too low, so a probe can name
+`strong_target` after the hard limit has returned the session. That lasts until
+a completed weak turn clears the record or a new escalation replaces it.
+
 The body-less surfaces are unchanged: `GET /routes`, `/v1/models` discovery,
 and `shunt check` have no transcript to judge, so a driven entry reports
 its fail-open target there, under route source `classifier_default`. The pure
@@ -1421,7 +1427,7 @@ per-request allowance for sessionless callers.
 
 | Entry | Gated (buffered) | Live (streamed as before) |
 | :-- | :-- | :-- |
-| `escalation` | The weak turn, on a session that has not latched; under a return policy, every strong turn from `strong_min_calls` on, while `max_judge_calls` is not spent | Every other turn after the latch, served by `strong_target`; the strong call that replaces a discarded weak turn; the weak call that replaces a cut strong turn |
+| `escalation` | The weak turn, on a session that has not latched; under a return policy, every strong turn from `strong_min_calls` on, while `max_judge_calls` is not spent | All other turns after the latch, served by `strong_target`; the strong call that replaces a discarded weak turn; the weak call that replaces a cut strong turn |
 | `advisor` | Every executor turn while the session still has review budget and fewer than three failed advisor consults | Every turn once `max_reviews` is spent or the advisor has failed three consults (a failed consult refunds its review); the executor's re-run after a REDO |
 
 The advisor gates every executor turn in a session that has budget left and

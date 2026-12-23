@@ -38,10 +38,10 @@
 | TD-036 | wif-token-exchange-20261121 | `tests/inbound/inbound_exchange_endpoint.rs` (548) and `src/auth/exchange/tests.rs` (540) exceed the 500-line guideline | Low | 2026-11-22 |
 | TD-037 | exchange-rate-limit-20261122 | The exchange failure limit keys on the full IPv6 address, so a client controlling a `/64` can rotate addresses for fresh budgets and fill the 4,096-key table | Low | 2026-11-23 |
 | TD-038 | exchange-rate-limit-20261122 | `an_identity_is_exchanged_again_once_its_window_elapses` holds `test_env_lock()` across a 3.2 s real sleep (the handler reads real `Instant`s) | Low | 2026-11-23 |
-| TD-039 | escalation-return-20261223 | `src/routing/driven/gated.rs` is 558 lines, over the 500-line guideline | Low | 2026-12-23 |
-| TD-040 | escalation-return-20261223 | The gated drive deadline includes the wait behind another held turn, so a queued turn can lose its completed answer to a `502` when the deadline ends during its judge call | Low | 2026-12-23 |
-| TD-041 | escalation-return-20261223 | The two `a_body_error_*` tests in `tests/responses_chain_stream.rs` are flaky on macOS, on `main` too (20 of 30 runs fail); CI passes them | Low | 2026-12-23 |
-| TD-042 | escalation-return-20261223 | The `escalation_fallback` row of the escalation guide says a weak turn that failed falls back, but upstream 5xx and connection failures are relayed (all four languages) | Low | 2026-12-23 |
+| TD-039 | escalation-return-20261223 | `src/routing/driven/gated.rs` is 558 lines, over the 500-line guideline (#947) | Low | 2026-12-23 |
+| TD-040 | escalation-return-20261223 | The gated drive deadline includes the wait behind another held turn, so a queued turn can lose its completed answer to a `502` when the deadline ends during its judge call (#948) | Low | 2026-12-23 |
+| TD-041 | escalation-return-20261223 | The two `a_body_error_*` tests in `tests/responses_chain_stream.rs` are flaky on macOS, on `main` too (20 of 30 runs fail); CI passes them (#614) | Low | 2026-12-23 |
+| TD-042 | escalation-return-20261223 | The `escalation_fallback` row of the escalation guide says a weak turn that failed falls back, but upstream 5xx and connection failures are relayed (all four languages) (#949) | Low | 2026-12-23 |
 
 ## Resolved
 
