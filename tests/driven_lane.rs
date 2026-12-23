@@ -42,6 +42,8 @@ mod judge_harness;
 mod budget;
 #[path = "driven_lane/holds.rs"]
 mod holds;
+#[path = "driven_lane/judge_options.rs"]
+mod judge_options;
 #[path = "driven_lane/overlay.rs"]
 mod overlay;
 #[path = "driven_lane/probe.rs"]

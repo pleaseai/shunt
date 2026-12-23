@@ -115,6 +115,23 @@ fn a_stray_picker_is_rejected() {
     assert!(error.to_string().contains("picker"), "{error}");
 }
 
+/// Neither judge option of `llm_classifier` is a composite key, wherever it is
+/// written: past an image limit upstream would skip the scorer and the tier
+/// the session holds.
+#[test]
+fn the_classifier_judge_options_are_rejected() {
+    for key in ["unmatched_steps", "judge_max_images"] {
+        for table in [
+            format!("{key} = 1\n{COMPOSITE}"),
+            COMPOSITE.replace("[classifier]", &format!("[classifier]\n{key} = 1")),
+            COMPOSITE.replace("[stage]", &format!("[stage]\n{key} = 1")),
+        ] {
+            let error = parse(&table).unwrap_err();
+            assert!(error.to_string().contains(key), "{error}");
+        }
+    }
+}
+
 /// `classify_trigger` has no default here, unlike everywhere else the key
 /// appears.
 #[test]

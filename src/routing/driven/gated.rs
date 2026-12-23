@@ -550,6 +550,7 @@ pub(super) fn libsy_error_kind(error: &LibsyError) -> &'static str {
         LibsyError::ClientCall { .. } => "client_call",
         LibsyError::AlgorithmError { .. } => "algorithm_error",
         LibsyError::NoTargets => "no_targets",
+        LibsyError::InvalidRequest { .. } => "input_rejected",
         _ => "other",
     }
 }

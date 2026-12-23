@@ -35,7 +35,8 @@ pub(crate) struct DrivenDecision {
     pub target: String,
     pub source: RouteSource,
     /// The closed `outcome` label — `decided`, `retained`, `budget_exhausted`,
-    /// or the [`JudgeFailure`] the call recorded.
+    /// `input_rejected` for a turn libsy refused before asking for a call, or
+    /// the [`JudgeFailure`] the call recorded.
     ///
     /// `budget_exhausted` whenever the drive asked for a call and
     /// `max_judge_calls` refused it before any call was made — whatever target
@@ -179,20 +180,26 @@ pub(crate) async fn drive(
             );
             decision
         }
-        // Two ways here. A custom classifier's judge call that failed or was
-        // refused: libsy ends the run on it instead of answering from the
-        // default group, so this fail-open is what serves that group's target,
-        // and nothing is retained for the session. Otherwise the algorithm
-        // itself refused to route — no targets, or a construction it could not
-        // complete. Kind only: the error can carry an upstream body, and this
-        // line rides into every log sink the operator configured.
+        // Three ways here. A turn over `judge_max_images`: libsy checks that
+        // before it asks for a call, so no judge is to blame. A custom
+        // classifier's judge call that failed or was refused: libsy ends the
+        // run on it instead of answering from the default group, so this
+        // fail-open is what serves that group's target. Otherwise the
+        // algorithm itself refused to route — no targets, or a construction it
+        // could not complete. Nothing is retained for the session in any of
+        // them. Kind only: the error can carry an upstream body, and this line
+        // rides into every log sink the operator configured.
         Ok(Err(error)) => {
             tracing::warn!(
                 router = %admitted.router_id(),
                 error_kind = libsy_error_kind(&error),
                 "driven routing produced no outcome; serving the fail-open target"
             );
-            fail_open(entry, label("invalid_reply"))
+            let fallback = match error {
+                LibsyError::InvalidRequest { .. } => "input_rejected",
+                _ => "invalid_reply",
+            };
+            fail_open(entry, label(fallback))
         }
         Err(_) => return fail_open(entry, "timeout"),
     };

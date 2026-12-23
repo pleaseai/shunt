@@ -57,6 +57,10 @@ pub struct SubagentsCustomConfig {
     pub message_hash_fallback: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent_turn_window: Option<usize>,
+    /// Images the latest user message may bring to the judge, as on the
+    /// router-level classifier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_max_images: Option<usize>,
     #[serde(default = "default_max_output_tokens")]
     pub max_output_tokens: u64,
     /// The six per-call bounds (ADR-0005 §3): a classifier-form overlay makes

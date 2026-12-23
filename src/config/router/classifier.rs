@@ -110,9 +110,14 @@ pub struct CapabilityClassifierConfig {
     /// point for every other.
     pub base_threshold: f64,
     /// Added to `base_threshold` per capability-boundary step — one step for an
-    /// uncertain or unmatched verdict, two for an unsupported one.
+    /// uncertain verdict, two for an unsupported one, and `unmatched_steps`
+    /// for an unmatched one.
     #[serde(default)]
     pub threshold_step: f64,
+    /// Steps added for an unmatched verdict: `0`, `1`, or `2`. Absent means
+    /// upstream's `1`, the same as an uncertain verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unmatched_steps: Option<u8>,
     /// Replaces the packaged rubric. Absent means the packaged one, which is
     /// what the live capture was taken against.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,6 +132,11 @@ pub struct CapabilityClassifierConfig {
     /// the opening task and the latest user follow-up alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent_turn_window: Option<usize>,
+    /// Images the latest user message may bring to the judge. `0` sends its
+    /// text alone; over a positive limit the judge is not asked and the turn
+    /// fails open. Absent means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_max_images: Option<usize>,
     #[serde(default = "default_max_output_tokens")]
     pub max_output_tokens: u64,
     /// The six per-call bounds (ADR-0005 §3), spelled as explicit fields for
@@ -167,6 +177,9 @@ pub struct CustomClassifierConfig {
     pub message_hash_fallback: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent_turn_window: Option<usize>,
+    /// See [`CapabilityClassifierConfig::judge_max_images`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub judge_max_images: Option<usize>,
     #[serde(default = "default_max_output_tokens")]
     pub max_output_tokens: u64,
     #[serde(default = "default_judge_timeout_ms")]
