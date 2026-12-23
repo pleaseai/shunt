@@ -95,11 +95,15 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Verification
 
-- [ ] `cargo fmt --all --check`
-- [ ] `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features --workspace`, both with `PYO3_PYTHON` set
-- [ ] One live run against loopback mocks, streamed and not: a session that builds history and then has a move blocked, and the same turns with the keys absent
-- [ ] The `stage_router` benchmark without the keys, compared with `main`
-- [ ] No test failures beyond those in `tests/responses_chain_stream.rs` already tracked in #614
+- [x] `cargo fmt --all --check`
+- [x] `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features --workspace`, both with `PYO3_PYTHON` set
+  Evidence: at 730fe74d, clippy exit 0 with default and all features; 5160 passed, 1 failed (#614), 2 ignored
+- [x] One live run against loopback mocks, streamed and not: a session that builds history and then has a move blocked, and the same turns with the keys absent
+  Evidence: at 730fe74d, 0 failures. Also driven there: a move goes through after a cut stream and is blocked again after a recorded reply, and a tier remapped by `SIGHUP` drops its old calls while the pin stays
+- [x] The `stage_router` benchmark without the keys, compared with `main`
+  Evidence: at 73fb2a3f, six alternating runs each on a loaded machine: fastest runs -3.4% to +3.5%, medians -4.0% to +7.0%. No clear slowdown, but a few percent is not excluded; CodSpeed on the pull request decides
+- [x] No test failures beyond those in `tests/responses_chain_stream.rs` already tracked in #614
+  Evidence: `main` at 7e3852a3 fails the same tests, two or three of them in each of six runs
 
 ## Review Focus
 
@@ -128,6 +132,8 @@ The spec's Out of Scope list applies. Considered and not built:
 - 2026-12-24: The comparison is written on amounts (`switch > max(stay, limit × same_usage)`, with a small relative tolerance) instead of a ratio, so a free destination cannot divide by zero and a move exactly at the limit is allowed.
 - 2026-12-24: When the newest record is not from the pinned tier, there is no estimate and the move goes through. The pinned tier's last answer went unrecorded, so its cache state is unknown.
 - 2026-12-24: A blocked move is a stayed turn with its own `cache_stay` source, which does not count as signal evidence.
+- 2026-12-24 (review): While the latest turn has no recorded reply, there is no estimate and the move goes through. A reply the user interrupts therefore pauses the check for one turn. A call after a missing one is used for its size only.
+- 2026-12-24 (review): Each record names the upstream that served it. After a reload that changes a tier's first upstream, only later calls count. The pin stays, because the router table did not change.
 
 ## Surprises & Discoveries
 
