@@ -42,12 +42,13 @@ weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5
 # threshold_step = 0.0
 # unmatched_steps = 1
-# judge_max_images = 0          # unset: no limit
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # classify_trigger = "every_request"
 ```
 
 `threshold_step` raises the bar for a verdict the judge is less sure of: it is
-added once for an uncertain or unmatched verdict and twice for an unsupported one.
+added once for an uncertain verdict, twice for an unsupported one, and by default once
+for an unmatched one.
 `unmatched_steps` (`0`, `1`, or `2`, default `1`) changes how many times it is added
 for an unmatched verdict, one that fits none of the judge's capability rules: `2` is
 as strict as for an unsupported verdict, `0` adds nothing. It has no effect while
@@ -129,8 +130,8 @@ message. `judge_max_images` changes that in both modes:
 A positive limit **does not trim** the images: a judged turn over it goes to the
 fallback target, `strong_target` in `capability` mode and `default_target`'s first
 model in `custom` mode. In `capability` mode a low positive limit therefore sends
-image-heavy turns to the more expensive model. The model that answers the turn always
-receives all the images, whatever the limit is.
+image-heavy turns to `strong_target`, usually the more expensive model. The model that
+answers the turn always receives all the images, whatever the limit is.
 
 Which images count:
 
@@ -147,8 +148,9 @@ What happens over the limit:
 - The turn reports route source `classifier_fail_open` and judge-call outcome
   `input_rejected`, and `max_judge_calls` is not charged.
 - Nothing is retained for the session, in `capability` mode too, so the next judged
-  turn within the limit asks the judge again. Under `user_turn`, a target retained by
-  an earlier user turn still applies to the tool calls that follow.
+  turn within the limit asks the judge again. Under `user_turn`
+  (rejected on a `[models.subagents]` overlay), a target retained by an earlier user
+  turn still applies to the tool calls that follow.
 - Tool calls that are judged after an image-heavy user message are judged against that
   same message, so they go to the fallback target too, until a new user message
   arrives. With `recent_turn_window` set, a message other than the opening one stops

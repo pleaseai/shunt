@@ -818,7 +818,7 @@ base_threshold = 0.5
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
-# judge_max_images = 0          # unset: no limit
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -878,7 +878,7 @@ policy = { type = "target_selector", selector = "/target" }
 | `judge_max_images` | 설정 없음(한도 없음) | 최신 사용자 메시지의 이미지 가운데 판정 모델이 볼 수 있는 개수. `0`이면 텍스트와 이미지별 자리 표시자를 보냅니다. 양수 한도는 이미지를 잘라 내지 않습니다. 판정할 턴이 한도를 넘으면 판정 호출 없이 기본 타깃으로 가고 결과는 `input_rejected`입니다. classifier 형태의 [`[models.subagents]`](#modelssubagents-선택)에서도 쓸 수 있고, `escalation`과 `composite`에서는 쓸 수 없습니다. [판정 모델이 보는 이미지](/ko/guides/llm-classifier/#판정-모델이-보는-이미지) 참고 |
 | `max_output_tokens` | `4096` | 판정 응답의 완성 토큰 상한. 최소 `1` |
 
-판정 호출이 어떤 식으로든 실패하거나, `max_judge_calls`가 거부하거나, 턴이
+판정 호출이 어떤 식으로든 실패하거나, `max_judge_calls`가 거부하거나, 판정할 턴이
 `judge_max_images`를 넘으면, 턴은 알고리즘의 기본값 —
 `capability` 모드는 `strong_target`, `custom` 모드는 `default_target` 그룹의 첫 모델 — 으로
 가고 라우트 소스는 `classifier_fail_open`입니다. `count_tokens` 프로브는 판정 모델을 부르지

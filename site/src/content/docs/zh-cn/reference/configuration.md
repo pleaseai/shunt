@@ -783,7 +783,7 @@ base_threshold = 0.5
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
-# judge_max_images = 0          # unset: no limit
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -842,7 +842,7 @@ policy = { type = "target_selector", selector = "/target" }
 | `judge_max_images` | 未设置(无上限) | 最新用户消息中裁判最多可看到的图片数。`0` 发送文本,并为每张图片放一个占位符。正数上限不会裁减图片:需要判定的回合超过上限时,不调用裁判,直接去往默认目标,结果为 `input_rejected`。classifier 形式的 [`[models.subagents]`](#modelssubagents可选) 也接受它,`escalation` 和 `composite` 不接受。见[裁判看到的图片](/zh-cn/guides/llm-classifier/#裁判看到的图片) |
 | `max_output_tokens` | `4096` | 裁判判定的完成 token 上限。至少为 `1` |
 
-裁判调用以任何方式失败、被 `max_judge_calls` 拒绝,或回合超过 `judge_max_images` 时,该回合改走算法的默认目标 ——
+裁判调用以任何方式失败、被 `max_judge_calls` 拒绝,或需要判定的回合超过 `judge_max_images` 时,该回合改走算法的默认目标 ——
 `capability` 模式是 `strong_target`,`custom` 模式是 `default_target` 分组的第一个模型 ——
 路由来源为 `classifier_fail_open`。`count_tokens` 探测从不咨询裁判。保留、预算和探测的行为
 见 [LLM 分类器指南](/zh-cn/guides/llm-classifier/#裁判何时运行)。

@@ -40,12 +40,12 @@ weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5
 # threshold_step = 0.0
 # unmatched_steps = 1
-# judge_max_images = 0          # unset: no limit
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # classify_trigger = "every_request"
 ```
 
-`threshold_step`은 판정 모델이 덜 확신하는 판정의 기준을 높입니다. 불확실하거나 매칭되지
-않은 판정에는 한 번, 지원되지 않는 판정에는 두 번 더해집니다. `unmatched_steps`(`0`, `1`,
+`threshold_step`은 판정 모델이 덜 확신하는 판정의 기준을 높입니다. 불확실한 판정에는
+한 번, 지원되지 않는 판정에는 두 번, 매칭되지 않은 판정에는 기본으로 한 번 더해집니다. `unmatched_steps`(`0`, `1`,
 `2` 중 하나, 기본값 `1`)는 매칭되지 않은 판정, 곧 판정 모델의 capability 규칙 어디에도 맞지
 않은 판정에 몇 번 더할지를 바꿉니다. `2`면 지원되지 않는 판정만큼 엄격해지고 `0`이면 아무것도
 더하지 않습니다. `threshold_step`이 `0`이면 효과가 없습니다. `prompt`는 패키지 capability
@@ -122,7 +122,8 @@ policy = { type = "target_selector", selector = "/target" }
 
 양수 한도는 이미지를 **잘라 내지 않습니다**. 판정할 턴이 한도를 넘으면 대체 타깃으로 갑니다.
 `capability` 모드는 `strong_target`, `custom` 모드는 `default_target` 그룹의 첫 모델입니다.
-그래서 `capability` 모드에서 양수 한도를 낮게 잡으면 이미지가 많은 턴이 더 비싼 모델로 갑니다.
+그래서 `capability` 모드에서 양수 한도를 낮게 잡으면 이미지가 많은 턴이
+`strong_target`, 곧 대개 더 비싼 모델로 갑니다.
 턴에 답하는 모델은 한도와 관계없이 언제나 이미지를 모두 받습니다.
 
 세는 이미지는 다음과 같습니다.
@@ -139,7 +140,8 @@ policy = { type = "target_selector", selector = "/target" }
 - 라우트 소스는 `classifier_fail_open`, 판정 호출 결과는 `input_rejected`이며
   `max_judge_calls`는 차감하지 않습니다.
 - `capability` 모드에서도 세션에 아무것도 보존하지 않으므로, 한도 안에 드는 다음 판정 턴이
-  판정 모델에 다시 묻습니다. `user_turn`에서는 앞선 사용자 턴이 보존한 타깃이 뒤따르는 도구
+  판정 모델에 다시 묻습니다. `user_turn`(`[models.subagents]` 오버레이에서는 쓸 수
+  없습니다)에서는 앞선 사용자 턴이 보존한 타깃이 뒤따르는 도구
   호출에 그대로 적용됩니다.
 - 이미지가 많은 사용자 메시지 뒤에 판정하는 도구 호출은 같은 메시지를 기준으로 판정합니다.
   그래서 새 사용자 메시지가 올 때까지 역시 대체 타깃으로 갑니다. `recent_turn_window`를

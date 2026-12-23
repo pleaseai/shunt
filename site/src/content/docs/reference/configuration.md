@@ -992,7 +992,7 @@ base_threshold = 0.5
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
-# judge_max_images = 0          # unset: no limit
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -1053,8 +1053,9 @@ Both modes share these, and the six [per-call bounds](#per-call-bounds):
 | `judge_max_images` | unset (no limit) | Images in the latest user message the judge may see. `0` sends the text with a placeholder for each image. A positive limit does not trim: a judged turn over it goes to the default target without a judge call, as outcome `input_rejected`. Also accepted on the classifier form of [`[models.subagents]`](#modelssubagents-optional), not on `escalation` or `composite`. See [Images the judge sees](/guides/llm-classifier/#images-the-judge-sees) |
 | `max_output_tokens` | `4096` | Completion-token ceiling on the judge verdict. Must be at least `1` |
 
-A judge call that fails in any way, that `max_judge_calls` refuses, or that a turn
-over `judge_max_images` never makes sends the turn to the algorithm's default — `strong_target` in `capability` mode,
+When a judge call fails in any way or `max_judge_calls` refuses it, or when a judged
+turn is over `judge_max_images`, the turn goes to the algorithm's default —
+`strong_target` in `capability` mode,
 `default_target`'s first model in `custom` mode — under route source
 `classifier_fail_open`. A `count_tokens` probe never consults the judge. How
 retention, the budget, and probes behave is in the

@@ -803,7 +803,7 @@ base_threshold = 0.5
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
-# judge_max_images = 0          # unset: no limit
+# judge_max_images = 0          # 0: omit the latest message's images; unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -864,7 +864,7 @@ policy = { type = "target_selector", selector = "/target" }
 | `judge_max_images` | 未設定（上限なし） | 最新のユーザーメッセージの画像のうち、ジャッジが見られる数。`0` ならテキストと画像ごとのプレースホルダーを送ります。正の上限は画像を切り詰めません。判定するターンが上限を超えると、ジャッジ呼び出しなしで既定のターゲットへ行き、結果は `input_rejected` です。classifier 形式の [`[models.subagents]`](#modelssubagentsオプション) でも使え、`escalation` と `composite` では使えません。[ジャッジが見る画像](/ja/guides/llm-classifier/#ジャッジが見る画像)を参照 |
 | `max_output_tokens` | `4096` | ジャッジの判定に対する完了トークンの上限。最低でも `1` |
 
-ジャッジ呼び出しがどのように失敗しても、`max_judge_calls` に拒否されても、あるいはターンが
+ジャッジ呼び出しがどのように失敗しても、`max_judge_calls` に拒否されても、あるいは判定するターンが
 `judge_max_images` を超えても、ターンは
 アルゴリズムの既定値 — `capability` モードなら `strong_target`、`custom` モードなら
 `default_target` グループの最初のモデル — へ、ルートソース `classifier_fail_open` で行きます。
