@@ -105,10 +105,12 @@ pub struct CapabilityClassifierConfig {
     pub weak_target: String,
     /// Lowest `p_solve` that keeps a *supported* task on the weak tier.
     ///
-    /// Required, following upstream: the number is the whole calibration of
-    /// this mode, and a default would silently pick one deployment's operating
-    /// point for every other.
-    pub base_threshold: f64,
+    /// Required for a chat-model judge, following upstream: the number is the
+    /// whole calibration of this mode, and a default would silently pick one
+    /// deployment's operating point for every other. A decision model judge
+    /// does not use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_threshold: Option<f64>,
     /// Added to `base_threshold` per capability-boundary step — one step for an
     /// uncertain verdict, two for an unsupported one, and `unmatched_steps`
     /// for an unmatched one.

@@ -593,7 +593,7 @@ mod bench {
                 classifier_target: JUDGE_TARGET.to_string(),
                 strong_target: "claude-opus-4-8".to_string(),
                 weak_target: EFFICIENT_TARGET.to_string(),
-                base_threshold: 0.5,
+                base_threshold: Some(0.5),
                 threshold_step: 0.0,
                 unmatched_steps: None,
                 prompt: None,

@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 mod admin_keys;
+mod decision_model;
 mod exchange;
 mod http_tuning;
 mod presets;
@@ -24,6 +25,7 @@ mod subagents;
 mod upstreams;
 
 pub use admin_keys::{AdminAccess, AdminCredential, AdminKey, AdminKeyring};
+pub use decision_model::DecisionModelConfig;
 pub use exchange::ExchangeConfig;
 pub use http_tuning::{
     AccessControlConfig, LimitsConfig, RateLimitConfig, RateLimitsConfig, TimeoutsConfig,
@@ -74,6 +76,9 @@ pub struct Config {
     pub routes: Vec<RouteConfig>,
     #[serde(default)]
     pub route_prefixes: Vec<RoutePrefixConfig>,
+    /// Models that only a router's judge may name; see [`DecisionModelConfig`].
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub decision_models: BTreeMap<String, DecisionModelConfig>,
     /// Optional opt-in Sentry error reporting. Absent (the default) means no
     /// Sentry client is created and nothing ever leaves the machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3080,6 +3085,36 @@ pub enum ConfigError {
     ModelRouteConflict { model: String },
     #[error("models entry {model} uses the removed [models.stage_router] table; write [models.router] with type = \"stage_router\"")]
     RemovedStageRouterTable { model: String },
+    #[error("[decision_models] names must not be empty")]
+    EmptyDecisionModelName,
+    #[error("[decision_models.\"{name}\"] must not end in the [1m] context-window hint; a judge may write the hint, the name may not")]
+    DecisionModelContextWindowHint { name: String },
+    #[error("[decision_models.{name}] {key} must not be empty")]
+    EmptyDecisionModelKey { name: String, key: &'static str },
+    #[error("[decision_models.{name}] endpoint must be an https URL (http is allowed only on loopback) without userinfo")]
+    InvalidDecisionModelEndpoint { name: String },
+    #[error("[decision_models.{name}] uses a name already taken by {used_by}")]
+    DecisionModelNameInUse { name: String, used_by: &'static str },
+    #[error("models entry {model} {key} = \"{target}\" names a decision model, which never answers a turn")]
+    DecisionModelAsTarget {
+        model: String,
+        key: String,
+        target: String,
+    },
+    #[error("models entry {model} {key} = \"{target}\" names a decision model; only the judge of a composite router or of a capability llm_classifier may")]
+    UnsupportedDecisionJudge {
+        model: String,
+        key: String,
+        target: String,
+    },
+    #[error(
+        "models entry {model} router {key} is required when the judge \"{judge}\" is a chat model"
+    )]
+    MissingBaseThreshold {
+        model: String,
+        key: &'static str,
+        judge: String,
+    },
     #[error("models entry {model} has both a router and an upstream_model map; a router picks its own target, so the two are mutually exclusive")]
     RouterWithUpstreamMap { model: String },
     #[error("models entry {model} router {key} must not be empty")]
@@ -3764,6 +3799,7 @@ impl Default for Config {
             models: Vec::new(),
             routes: Vec::new(),
             route_prefixes: Vec::new(),
+            decision_models: BTreeMap::new(),
             sentry: None,
             otel: None,
             store: None,
@@ -5377,6 +5413,7 @@ impl Config {
                 });
             }
         }
+        self.validate_decision_models()?;
         let mut model_ids = HashSet::new();
         let mut model_upstream_ids = HashSet::new();
         let mut model_router_ids = HashSet::new();
@@ -5554,6 +5591,8 @@ impl Config {
                 model: model_id.to_string(),
             });
         }
+        // Before any judge id is resolved: a decision model has no route.
+        self.validate_router_decision_models(model_id, router)?;
         // The one-hop rule, over every id the algorithm can name — answer
         // targets and judges alike. The enumeration lives on
         // `RouterConfig::named_targets`/`named_judges` so a new type cannot
@@ -5614,12 +5653,12 @@ impl Config {
         // message names libsy's field rather than the operator's key — so it
         // must not be what an operator sees for a mistake shunt can describe
         // itself.
-        crate::routing::driven::check_buildable(router).map_err(|message| {
-            ConfigError::DrivenRouterBuild {
+        crate::routing::driven::check_buildable(router, self.has_decision_judge(router)).map_err(
+            |message| ConfigError::DrivenRouterBuild {
                 model: model_id.to_string(),
                 message,
-            }
-        })?;
+            },
+        )?;
         Ok(())
     }
 
@@ -5660,6 +5699,13 @@ impl Config {
                     key: agent_type.to_string(),
                 });
             }
+        }
+        // An overlay takes no decision model, as a target or as a judge.
+        for (key, target) in subagents.named_targets() {
+            self.reject_decision_target(model_id, "subagents", &key, target)?;
+        }
+        for (key, judge) in subagents.named_judges() {
+            self.reject_decision_judge(model_id, "subagents", &key, judge)?;
         }
         // Judges chained after targets, exactly as `validate_router` chains
         // them: the one-hop rule is about what the resolver would do with an
@@ -5778,6 +5824,11 @@ impl Config {
         key: &str,
         target: &str,
     ) -> Result<(), ConfigError> {
+        // It has its own key and no route; resolving it would reach the
+        // default provider.
+        if self.decision_model(target).is_some() {
+            return Ok(());
+        }
         for route in crate::routing::resolve_model_chain(self, target) {
             if self.route_is_passthrough(&route) {
                 return Err(ConfigError::PassthroughJudgeTarget {
@@ -5886,6 +5937,9 @@ impl Config {
                 }));
             for target in targets {
                 // Same normalization the validation and the resolver apply.
+                if self.decision_model(target).is_some() {
+                    continue;
+                }
                 let resolved = crate::routing::strip_context_window_hint(target);
                 // A `[[models]]` entry routes its own id only when it carries
                 // an `upstream_model` map: `resolve_model_chain` returns from

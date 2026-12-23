@@ -44,12 +44,14 @@ impl Config {
         CallBounds::validate(model_id, classifier.bound_keys())?;
         match classifier {
             LlmClassifierConfig::Capability(capability) => {
-                validate_threshold(model_id, "base_threshold", capability.base_threshold)?;
-                validate_threshold_step(
+                if let Some(base) = self.judge_base_threshold(
                     model_id,
+                    "base_threshold",
+                    &capability.classifier_target,
                     capability.base_threshold,
-                    capability.threshold_step,
-                )?;
+                )? {
+                    validate_threshold_step(model_id, base, capability.threshold_step)?;
+                }
                 validate_judge_runtime(
                     model_id,
                     capability.max_output_tokens,
@@ -93,9 +95,10 @@ impl Config {
         composite: &CompositeRouterConfig,
     ) -> Result<(), ConfigError> {
         CallBounds::validate(model_id, composite.bound_keys())?;
-        validate_threshold(
+        self.judge_base_threshold(
             model_id,
             "classifier.base_threshold",
+            &composite.classifier.target,
             composite.classifier.base_threshold,
         )?;
         validate_threshold(
@@ -121,6 +124,29 @@ impl Config {
             self.validate_judge_is_injecting(model_id, &key, judge)?;
         }
         Ok(())
+    }
+
+    /// A chat-model judge needs a threshold; a written one is range-checked
+    /// whichever the judge is.
+    fn judge_base_threshold(
+        &self,
+        model_id: &str,
+        key: &'static str,
+        judge: &str,
+        value: Option<f64>,
+    ) -> Result<Option<f64>, ConfigError> {
+        match value {
+            Some(value) => validate_threshold(model_id, key, value)?,
+            None if self.decision_model(judge).is_none() => {
+                return Err(ConfigError::MissingBaseThreshold {
+                    model: model_id.to_string(),
+                    key,
+                    judge: judge.to_string(),
+                });
+            }
+            None => {}
+        }
+        Ok(value)
     }
 
     /// `type = "advisor"`.

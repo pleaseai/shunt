@@ -38,7 +38,7 @@ fn capability_entry() -> DrivenEntry {
         "#,
     )
     .expect("the capability table parses");
-    build::router_entry(&router)
+    build::router_entry(&router, false)
         .expect("the capability algorithm builds")
         .expect("a driven router yields an entry")
 }
@@ -58,7 +58,7 @@ fn composite_entry() -> DrivenEntry {
         "#,
     )
     .expect("the composite table parses");
-    build::router_entry(&router)
+    build::router_entry(&router, false)
         .expect("the composite algorithm builds")
         .expect("a driven router yields an entry")
 }

@@ -40,6 +40,8 @@ mod judge_harness;
 // The rest of the definition of done, split only for the 500-line ceiling.
 #[path = "driven_lane/budget.rs"]
 mod budget;
+#[path = "driven_lane/decision_judge.rs"]
+mod decision_judge;
 #[path = "driven_lane/holds.rs"]
 mod holds;
 #[path = "driven_lane/judge_options.rs"]

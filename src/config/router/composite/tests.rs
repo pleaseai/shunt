@@ -146,7 +146,7 @@ fn both_thresholds_are_range_checked_by_key() {
     // accept it.
     for value in [0.0, -0.1, 1.1, f64::NAN] {
         let mut router = fixture();
-        payload(&mut router).classifier.base_threshold = value;
+        payload(&mut router).classifier.base_threshold = Some(value);
         assert!(
             matches!(
                 validate(router).unwrap_err(),

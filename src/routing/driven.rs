@@ -188,12 +188,15 @@ impl DrivenRouters {
         let mut overlays = HashMap::new();
         for model in &config.models {
             if let Some(router) = model.router.as_ref() {
-                if let Some(entry) = build::router_entry(router).map_err(|message| {
-                    ConfigError::DrivenRouterBuild {
-                        model: model.id.clone(),
-                        message,
-                    }
-                })? {
+                let decision_judge = config.has_decision_judge(router);
+                if let Some(entry) =
+                    build::router_entry(router, decision_judge).map_err(|message| {
+                        ConfigError::DrivenRouterBuild {
+                            model: model.id.clone(),
+                            message,
+                        }
+                    })?
+                {
                     routers.insert(model.id.clone(), entry);
                 }
             }

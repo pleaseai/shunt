@@ -194,7 +194,7 @@ fn the_gated_sources_have_their_documented_labels_and_no_tier() {
 
 fn entry(toml: &str) -> crate::routing::driven::DrivenEntry {
     let router: RouterConfig = toml::from_str(toml).expect("the table parses");
-    build::router_entry(&router)
+    build::router_entry(&router, false)
         .expect("the algorithm builds")
         .expect("a driven router yields an entry")
 }

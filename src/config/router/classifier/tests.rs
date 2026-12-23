@@ -448,7 +448,7 @@ fn the_threshold_rules_are_enforced_by_key() {
     // so a naive `v < 0.0 || v > 1.0` check would accept it.
     for value in [0.0, -0.1, 1.1, f64::NAN] {
         let mut router = fixture(CAPABILITY);
-        capability(&mut router).base_threshold = value;
+        capability(&mut router).base_threshold = Some(value);
         assert!(
             matches!(
                 validate(router).unwrap_err(),
