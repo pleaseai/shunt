@@ -160,6 +160,12 @@ pub fn reload(shared: &SharedState, path: Option<&std::path::Path>) -> Result<()
         (Some(running), None) => Some(running.clone()),
         (None, _) => None,
     };
+    // Boot's vocab warm-up, repeated for a reload that adds the first
+    // local-counting provider. Before the swap, so no request sees that
+    // provider while the encoder is still cold.
+    if crate::count_tokens::counts_tokens_locally(&new_state.config) {
+        crate::count_tokens::warm_encoder();
+    }
     shared.store(Arc::new(new_state));
     // Inline-account identities memoize for the process lifetime with no
     // per-request credential probe, so a credential file re-provisioned to a

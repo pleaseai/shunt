@@ -16,6 +16,8 @@ use std::sync::OnceLock;
 use serde_json::Value;
 use tiktoken_rs::{o200k_base, CoreBPE};
 
+use crate::config::{Config, CountTokens, ProviderKind};
+
 /// Rough per-message framing overhead (role markers etc.), mirroring the small
 /// constant OpenAI's own token-counting guidance adds per chat message.
 const PER_MESSAGE_OVERHEAD: u64 = 4;
@@ -28,10 +30,20 @@ fn encoder() -> &'static CoreBPE {
     ENCODER.get_or_init(|| o200k_base().expect("o200k_base vocab is bundled with tiktoken-rs"))
 }
 
+/// Whether any provider counts tokens with the local encoder. Anthropic
+/// providers pass `count_tokens` upstream whatever the setting says, so only a
+/// non-Anthropic provider left at `tiktoken` ever loads the vocab.
+pub(crate) fn counts_tokens_locally(config: &Config) -> bool {
+    config.providers.values().any(|provider| {
+        provider.kind != ProviderKind::Anthropic && provider.count_tokens == CountTokens::Tiktoken
+    })
+}
+
 /// Load the o200k_base vocab now, blocking the calling thread for the
-/// one-time cold load (~0.6 s); later calls return immediately. Called once at
-/// startup so that load never lands inside a turn's one-second estimate bound,
-/// where it would seed `message_start` with `input_tokens: 0` (issue #642).
+/// one-time cold load (~0.6 s); later calls return immediately. Called at
+/// startup and on config reload so that load never lands inside a turn's
+/// one-second estimate bound, where it would seed `message_start` with
+/// `input_tokens: 0` (issue #642).
 pub fn warm_encoder() {
     encoder();
 }
