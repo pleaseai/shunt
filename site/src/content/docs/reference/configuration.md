@@ -1005,7 +1005,7 @@ base_threshold = 0.5
 | `strong_target` | ✅ required | Model id for a task the judge is not confident about |
 | `weak_target` | ✅ required | Model id for a task the judge expects to be solved |
 | `base_threshold` | ✅ required | Lowest solve probability that still routes to `weak_target`, in `(0.0, 1.0]` |
-| `threshold_step` | `0.0` | Finite and non-negative; added once for an uncertain or unmatched verdict and twice for an unsupported one. `base_threshold + 2 × threshold_step` must be at most `1.0` |
+| `threshold_step` | `0.0` | Finite and non-negative; added once for an uncertain verdict, twice for an unsupported one, and `unmatched_steps` times (once by default) for an unmatched one. `base_threshold + 2 × threshold_step` must be at most `1.0` |
 | `unmatched_steps` | `1` | How many times `threshold_step` is added for an unmatched verdict: `0`, `1`, or `2`. No effect while `threshold_step` is `0` |
 | `prompt` | packaged prompt | Replaces the packaged capability prompt. The schema is sent separately as structured-output configuration, so the prompt must not contain `{{RESPONSE_SCHEMA}}`, and must not be blank |
 

@@ -796,7 +796,7 @@ base_threshold = 0.5
 | `strong_target` | ✅ 必填 | 裁判没有把握的任务去往的 model id |
 | `weak_target` | ✅ 必填 | 裁判认为能解决的任务去往的 model id |
 | `base_threshold` | ✅ 必填 | 仍然路由到 `weak_target` 的解决概率下限,取值范围 `(0.0, 1.0]` |
-| `threshold_step` | `0.0` | 有限且非负。对不确定或未匹配的判定加一次,对不受支持的判定加两次。`base_threshold + 2 × threshold_step` 必须不超过 `1.0` |
+| `threshold_step` | `0.0` | 有限且非负。对不确定的判定加一次,对不受支持的判定加两次,对未匹配的判定加 `unmatched_steps` 次(默认一次)。`base_threshold + 2 × threshold_step` 必须不超过 `1.0` |
 | `unmatched_steps` | `1` | 对未匹配的判定加几次 `threshold_step`:`0`、`1` 或 `2`。`threshold_step` 为 `0` 时不起作用 |
 | `prompt` | 内置提示词 | 替换内置的 capability 提示词。schema 作为结构化输出配置单独发送,所以提示词里不能含 `{{RESPONSE_SCHEMA}}`,也不能只有空白 |
 

@@ -831,7 +831,7 @@ base_threshold = 0.5
 | `strong_target` | ✅ 필수 | 판정 모델이 자신 없어 하는 작업이 갈 model id |
 | `weak_target` | ✅ 필수 | 판정 모델이 풀 수 있다고 본 작업이 갈 model id |
 | `base_threshold` | ✅ 필수 | 그래도 `weak_target`으로 보내는 해결 확률의 하한. `(0.0, 1.0]` 범위 |
-| `threshold_step` | `0.0` | 유한하고 0 이상. 불확실하거나 매칭되지 않은 판정에는 한 번, 지원되지 않는 판정에는 두 번 더해집니다. `base_threshold + 2 × threshold_step`이 `1.0` 이하여야 합니다 |
+| `threshold_step` | `0.0` | 유한하고 0 이상. 불확실한 판정에는 한 번, 지원되지 않는 판정에는 두 번, 매칭되지 않은 판정에는 `unmatched_steps`번(기본값 한 번) 더해집니다. `base_threshold + 2 × threshold_step`이 `1.0` 이하여야 합니다 |
 | `unmatched_steps` | `1` | 매칭되지 않은 판정에 `threshold_step`을 더하는 횟수. `0`, `1`, `2` 중 하나. `threshold_step`이 `0`이면 효과가 없습니다 |
 | `prompt` | 패키지 프롬프트 | 패키지 capability 프롬프트를 대체합니다. 스키마는 구조화 출력 설정으로 따로 보내므로 프롬프트에 `{{RESPONSE_SCHEMA}}`가 들어가면 안 되고, 공백만으로 이루어져도 안 됩니다 |
 

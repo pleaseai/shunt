@@ -138,16 +138,17 @@ Which images count:
   tool result, such as an image file Claude Code reads, does not.
 - When the latest user message is not the opening one, images in the opening message
   are not counted and still go to the judge, also at `0`. With `recent_turn_window`
-  set, the same holds for images in the other messages inside that window, tool results
-  included.
+  set, images in the other messages inside that window, and images inside any tool
+  result there, including one in the latest user message, are likewise not counted
+  and still go to the judge, also at `0`.
 
 What happens over the limit:
 
 - The turn reports route source `classifier_fail_open` and judge-call outcome
   `input_rejected`, and `max_judge_calls` is not charged.
-- Nothing is retained for the session, in `capability` mode too, so the next turn asks
-  the judge again. Under `user_turn`, a target retained by an earlier user turn still
-  applies to the tool calls that follow.
+- Nothing is retained for the session, in `capability` mode too, so the next judged
+  turn within the limit asks the judge again. Under `user_turn`, a target retained by
+  an earlier user turn still applies to the tool calls that follow.
 - Tool calls that are judged after an image-heavy user message are judged against that
   same message, so they go to the fallback target too, until a new user message
   arrives. With `recent_turn_window` set, a message other than the opening one stops

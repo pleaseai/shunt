@@ -1034,9 +1034,10 @@ pub fn record_router_decision(
 /// `model` is the `[[models]]` entry carrying the router, matched past
 /// `strip_context_window_hint` for the same reason [`record_router_decision`]
 /// documents. `algorithm` is a closed set (`RouterConfig::algorithm`), and so
-/// is `outcome` — `decided` plus the fail-open labels on
-/// `crate::routing::judge::JudgeOutcome`. Nothing from the verdict itself
-/// reaches this series.
+/// is `outcome` — `decided`, the fail-open labels on
+/// `crate::routing::judge::JudgeOutcome`, and the driven lane's `retained` and
+/// `input_rejected`, both recorded without a judge call. Nothing from the verdict
+/// itself reaches this series.
 pub fn record_judge_call(model: &str, algorithm: &'static str, outcome: &'static str) {
     sentry::metrics::counter("shunt.router.judge_calls", 1)
         .attribute("model", model.to_owned())

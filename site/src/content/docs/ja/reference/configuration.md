@@ -816,7 +816,7 @@ base_threshold = 0.5
 | `strong_target` | ✅ 必須 | ジャッジが自信を持てなかったタスクが行くモデル id |
 | `weak_target` | ✅ 必須 | ジャッジが解けると見たタスクが行くモデル id |
 | `base_threshold` | ✅ 必須 | それでも `weak_target` に送る解決確率の下限。`(0.0, 1.0]` |
-| `threshold_step` | `0.0` | 有限かつ非負。不確実または一致しない判定には 1 回、サポート外の判定には 2 回加算されます。`base_threshold + 2 × threshold_step` は `1.0` 以下である必要があります |
+| `threshold_step` | `0.0` | 有限かつ非負。不確実な判定には 1 回、サポート外の判定には 2 回、一致しない判定には `unmatched_steps` 回（既定値は 1 回）加算されます。`base_threshold + 2 × threshold_step` は `1.0` 以下である必要があります |
 | `unmatched_steps` | `1` | 一致しない判定に `threshold_step` を加算する回数。`0`、`1`、`2` のいずれか。`threshold_step` が `0` の間は効果がありません |
 | `prompt` | パッケージのプロンプト | パッケージの capability プロンプトを置き換えます。スキーマは構造化出力の設定として別に送られるため、プロンプトに `{{RESPONSE_SCHEMA}}` を含めてはならず、空白だけでもいけません |
 

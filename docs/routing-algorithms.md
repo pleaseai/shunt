@@ -1039,8 +1039,9 @@ A positive limit never trims: libsy ends a judged drive over it with
 call is charged and nothing is retained, in capability mode too. Images in a tool
 result, or in an opening message that is not the latest, are not counted; the
 latter still reach the judge, as do images in the other messages a
-`recent_turn_window` lets in. The rest of the turn-by-turn behavior is in the
-LLM Classifier guide.
+`recent_turn_window` lets in and images in tool results there, the latest user
+message's included. The rest of the turn-by-turn behavior is in the LLM
+Classifier guide.
 
 A composite takes neither key. It has no `threshold_step` for `unmatched_steps`
 to multiply, and over the image limit it would skip both the scorer and the tier
