@@ -69,7 +69,10 @@ fn assert_routed(response: &reqwest::Response, routed: &str, route_source: &str)
     assert_eq!(response.status(), reqwest::StatusCode::OK);
     assert_eq!(
         (
-            response.headers()["x-gateway-routed-model"]
+            response
+                .headers()
+                .get("x-gateway-routed-model")
+                .unwrap_or_else(|| panic!("no x-gateway-routed-model header, expected {routed}"))
                 .to_str()
                 .unwrap(),
             source(response)
