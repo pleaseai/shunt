@@ -44,13 +44,13 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Tasks
 
-- [ ] T001 Let a capability classifier set `unmatched_steps` (file: src/config/router/classifier.rs)
+- [ ] T001 Let a capability classifier set `unmatched_steps` (file: src/config/router/classifier.rs) [FR-1, FR-6, NFR-1, AC-001, AC-002, AC-010, AC-011]
   Validation: with a threshold step set, one unmatched verdict between the one-step and two-step bars goes to the weak target when the key is absent and to the strong target when it is 2; 3 is refused at load with a message naming the key; the key on a custom, escalation, composite, or subagents table is refused at load; a config without the key is written back without it.
   Method: `cargo test --lib config::` and `cargo test --test driven_lane`
-- [ ] T002 Let the capability, custom, and subagents classifiers set `judge_max_images` (file: src/routing/driven/build.rs)
+- [ ] T002 Let the capability, custom, and subagents classifiers set `judge_max_images` (file: src/routing/driven/build.rs) [FR-2, FR-3, FR-4, FR-5, FR-6, NFR-1, NFR-2, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-012]
   Validation: at 0 the judge gets the text and a placeholder, the turn follows the verdict, and the answering model gets the original image; at exactly the limit the judge gets every image; over it no judge call is made, the turn is served by `strong_target` or by `default_target`'s first model with source `classifier_fail_open` and outcome `input_rejected`, no judge allowance is spent, and a `new_session` session is judged on its next turn within the limit; an image inside a tool result does not count; the key on an escalation or composite table is refused at load; a config without the key is written back without it.
   Method: `cargo test --lib config::`, `cargo test --lib routing::driven`, and `cargo test --test driven_lane`
-- [ ] T003 Document both keys and the new outcome (depends on T001) (depends on T002) (file: site/src/content/docs/guides/llm-classifier.mdx)
+- [ ] T003 Document both keys and the new outcome (depends on T001) (depends on T002) (file: site/src/content/docs/guides/llm-classifier.mdx) [FR-7, AC-013, AC-014, AC-015]
   Validation: the classifier guide, configuration reference, subagents guide, and metrics guide, each with its ko, ja, and zh-cn copy, and the routing design notes state the keys, their defaults, AC-013 to AC-015, every behavior the spec's Assumptions section says is documented, why composite takes neither key, and the `input_rejected` outcome.
   Method: `bun run build` in `site/`, then search every listed page for `judge_max_images` or `input_rejected`
 
@@ -84,6 +84,10 @@ The spec's Out of Scope list applies. Considered and not built:
 - T002: an image inside a tool result, as when Claude Code reads an image file, does not count toward the limit.
 
 ## Progress
+
+- [ ] T001
+- [ ] T002
+- [ ] T003
 
 ## Decision Log
 
