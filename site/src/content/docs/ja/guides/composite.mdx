@@ -53,6 +53,60 @@ stage テーブルは **`picker` を受け付けません** — そのティア�
 [呼び出しごとの上限](/ja/reference/configuration/#呼び出しごとの上限)は、どちらのサブ
 テーブルでもなく `[models.router]` に置きます。
 
+## 決定モデルをジャッジにする
+
+ジャッジには[決定モデル](/ja/reference/configuration/#decision_modelsnameオプション)を使えます。
+決定モデルは、固定された選択肢ごとの確率を返します。
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+
+[[models]]
+id = "claude-composite-decided"
+
+[models.router]
+type = "composite"
+
+[models.router.classifier]
+target = "decide"
+classify_trigger = "user_turn"
+
+[models.router.classifier.decision]
+cutoff = 0.92
+
+[models.router.stage]
+capable_target = "claude-opus-4-8"
+efficient_target = "claude-sonnet-4-6"
+confidence_threshold = 0.5
+```
+
+`capable` の確率が `cutoff`（既定値 `0.92`）を上回ると、強力なティアが fall-open ティアになります。
+それ以外は効率的なティアになります。シグナルが決めるターンは、引き続きシグナルが決めます。
+`classify_trigger` は引き続き必須で、`classifier.base_threshold` を書くと設定の読み込みに
+失敗します。
+
+**確率は較正されていません。** カットオフは自分のトラフィックで調整してください。既定値は
+`capability` 分類器の `0.6` と異なるので、ジャッジを 2 つのルータータイプの間で移すと、強力な
+モデルが選ばれる頻度が変わります。shunt は、チャットモデルのジャッジより決定モデルを推奨
+しません。両者のレイテンシ、コスト、ルーティングの一致度は実際のトラフィックで比較されて
+いないので、先に自分のトラフィックで 3 つすべてを比較してください。
+
+**会話は決定サービスに送られます。** ジャッジは常に最初のタスクと直近 10 ターンを送り、ツール
+呼び出し、ツール結果、画像も含まれます。`stage.recent_turn_window` はシグナルにだけ使われるため、
+この範囲は変わりません。
+ツール呼び出しとその結果を分けないために、送る量が少し増えることがあります。会話内の `system`
+メッセージはターンとして数えられて送られますが、トップレベルの system プロンプトは送られません。
+コンポジットのジャッジには画像の上限がありません。画像を拒否する
+サービスでは、次に述べるフォールバックになります。
+
+失敗した決定呼び出しは、失敗したチャットモデルのジャッジ呼び出しと同じように扱われます。
+セッションはすでに保持しているティアを維持し、なければ効率的なティアを使います。何が送られるか、
+どのサービスが使えるか、呼び出しがどう課金されるかは
+[LLM 分類器ガイド](/ja/guides/llm-classifier/#決定モデルをジャッジにする)にあります。
+
 ## ジャッジに届かないとき
 
 classifier が届かなかったターンは `stage.efficient_target` に fall-open します。これは上流の

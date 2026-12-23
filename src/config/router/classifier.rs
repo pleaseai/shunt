@@ -26,6 +26,7 @@ use super::bounds::{
     default_judge_max_response_bytes, default_judge_timeout_ms, default_max_judge_calls,
     impl_call_bounds,
 };
+use crate::config::DecisionSettings;
 
 /// How often a driven router re-decides a session's target.
 ///
@@ -105,15 +106,17 @@ pub struct CapabilityClassifierConfig {
     pub weak_target: String,
     /// Lowest `p_solve` that keeps a *supported* task on the weak tier.
     ///
-    /// Required, following upstream: the number is the whole calibration of
-    /// this mode, and a default would silently pick one deployment's operating
-    /// point for every other.
-    pub base_threshold: f64,
+    /// Required for a chat-model judge, following upstream: the number is the
+    /// whole calibration of this mode, and a default would silently pick one
+    /// deployment's operating point for every other. A decision model judge
+    /// does not use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_threshold: Option<f64>,
     /// Added to `base_threshold` per capability-boundary step — one step for an
     /// uncertain verdict, two for an unsupported one, and `unmatched_steps`
-    /// for an unmatched one.
-    #[serde(default)]
-    pub threshold_step: f64,
+    /// for an unmatched one. Read it through [`Self::threshold_step`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold_step: Option<f64>,
     /// Steps added for an unmatched verdict: `0`, `1`, or `2`. Absent means
     /// upstream's `1`, the same as an uncertain verdict.
     #[serde(
@@ -145,8 +148,9 @@ pub struct CapabilityClassifierConfig {
         skip_serializing_if = "Option::is_none"
     )]
     pub judge_max_images: Option<usize>,
-    #[serde(default = "default_max_output_tokens")]
-    pub max_output_tokens: u64,
+    /// Read it through [`Self::max_output_tokens`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
     /// The six per-call bounds (ADR-0005 §3), spelled as explicit fields for
     /// the same reason [`super::StageRouterConfig`] spells them: serde forbids
     /// `flatten` beside `deny_unknown_fields`.
@@ -162,6 +166,26 @@ pub struct CapabilityClassifierConfig {
     pub gated_max_duration_ms: u64,
     #[serde(default = "default_max_judge_calls")]
     pub max_judge_calls: u32,
+    /// `[models.router.decision]`, for a decision model judge only. A table,
+    /// so last.
+    #[serde(
+        default,
+        deserialize_with = "super::judge_keys::router_decision",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub decision: Option<DecisionSettings>,
+}
+
+impl CapabilityClassifierConfig {
+    /// The written `threshold_step`, or `0.0`.
+    pub fn threshold_step(&self) -> f64 {
+        self.threshold_step.unwrap_or(0.0)
+    }
+
+    /// The written `max_output_tokens`, or [`DEFAULT_MAX_OUTPUT_TOKENS`].
+    pub fn max_output_tokens(&self) -> u64 {
+        self.max_output_tokens.unwrap_or(DEFAULT_MAX_OUTPUT_TOKENS)
+    }
 }
 
 /// `mode = "custom"`: named model groups, an operator's prompt and schema, and

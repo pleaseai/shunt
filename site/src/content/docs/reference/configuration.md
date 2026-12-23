@@ -281,7 +281,7 @@ Each `[[server.spend.pricing.overrides]]` row replaces the list price for one mo
 
 | Key | Required | Meaning |
 | :-- | :-- | :-- |
-| `upstream` | yes | Must name a configured upstream |
+| `upstream` | yes | Must name a configured upstream or a [`[decision_models]`](#decision_modelsname-optional) entry |
 | `model` | yes | Client or upstream model id, matched case-insensitively |
 | `input`, `output`, `cache_read`, `cache_write` | yes | USD per million tokens, each at least `0.001` and at most `18,446,744,073` |
 
@@ -300,11 +300,34 @@ cache_read = 0.33
 cache_write = 4.125
 ```
 
-An out-of-range multiplier, a missing or out-of-range rate, a blank `upstream`, an `upstream` naming no configured upstream, and two rows pricing the same model on one upstream all fail validation at boot. Two rows collide when they name the same model, not merely the same string: `claude-sonnet-4-6` and `claude-sonnet-4-6-20260217` are one model. A `model` that is neither a built-in nor a model any `[[models]]`, `[[routes]]`, or `[[route_prefixes]]` entry can request **on that row's own `upstream`** logs a warning instead: the check is per upstream and covers prefix routes, matched case-insensitively even though routing itself is case-sensitive, except that a prefix shadowed by an earlier prefix routed elsewhere, one that is a case-exact prefix of it, does not count because routing takes the first match (a row matches the request model case-insensitively, so any spelling of its model that routes there makes it reachable, and the client picks the spelling), so a model mapped only as another upstream's `upstream_model` still warns, while one served by a `[[route_prefixes]]` entry on the row's upstream does not. A `[models.router]` id is requestable on the upstreams its targets and judges resolve to — a judge call is priced under the router's id too — while a `noop` router calls no upstream of its own; a `[models.subagents]` overlay on the same entry adds the upstreams its targets and judges resolve to, since its calls are priced under the parent id. A row for the id on any other upstream warns. A row on `server.default_provider` never warns, because routing sends everything no route or prefix claimed to that provider. The same holds for a row on the inbound Codex endpoint's provider, and for a row on a `[[server.codex_endpoint.routes]]` entry's provider that names the route's model or upstream model. The built-in catalog has no GPT or Codex prices, so a Codex-endpoint model bills at the unknown-model rate until you add an override row for it.
+An out-of-range multiplier, a missing or out-of-range rate, a blank `upstream`, an `upstream` naming neither a configured upstream nor a `[decision_models]` entry, and two rows pricing the same model on one upstream all fail validation at boot. Two rows collide when they name the same model, not merely the same string: `claude-sonnet-4-6` and `claude-sonnet-4-6-20260217` are one model. A `model` that is neither a built-in nor a model any `[[models]]`, `[[routes]]`, or `[[route_prefixes]]` entry can request **on that row's own `upstream`** logs a warning instead: the check is per upstream and covers prefix routes, matched case-insensitively even though routing itself is case-sensitive, except that a prefix shadowed by an earlier prefix routed elsewhere, one that is a case-exact prefix of it, does not count because routing takes the first match (a row matches the request model case-insensitively, so any spelling of its model that routes there makes it reachable, and the client picks the spelling), so a model mapped only as another upstream's `upstream_model` still warns, while one served by a `[[route_prefixes]]` entry on the row's upstream does not. A `[models.router]` id is requestable on the upstreams its targets and judges resolve to — a judge call is priced under the router's id too — while a `noop` router calls no upstream of its own; a `[models.subagents]` overlay on the same entry adds the upstreams its targets and judges resolve to, since its calls are priced under the parent id. A row for the id on any other upstream warns. A row on `server.default_provider` never warns, because routing sends everything no route or prefix claimed to that provider. The same holds for a row on the inbound Codex endpoint's provider, and for a row on a `[[server.codex_endpoint.routes]]` entry's provider that names the route's model or upstream model. The built-in catalog has no GPT or Codex prices, so a Codex-endpoint model bills at the unknown-model rate until you add an override row for it.
 
 Model ids are normalized before matching: Claude Code's `[1m]` context-window hint, a Bedrock region prefix and `anthropic.` namespace, a Bedrock `-v<major>:<minor>` version suffix, a dated snapshot suffix (`-20260217`, `@20251101`), and the OpenRouter / Vercel AI Gateway form — the `anthropic/` namespace is stripped and the dotted version hyphenated, so `anthropic/claude-opus-4.8` prices as `claude-opus-4-8`, while a floating alias such as `~anthropic/claude-sonnet-latest` names no version and stays unpriceable.
 
 Rates are matched most-specific-first for one upstream: an override matching the upstream model id, then one matching the client model id, then one naming the same built-in by a different id (a dated snapshot, a Bedrock id), then the built-in list price of the upstream model (never of the client model, so a built-in client id remapped to a non-Anthropic upstream model is not billed at Anthropic rates), then nothing — an unpriceable request. Server-side web search is priced per request (`$0.01`), so only the multiplier applies. All amounts are USD **estimates** computed from reported token counts against published list prices; they will not reconcile to the cent with a provider invoice.
+
+#### Price a decision call
+
+A [decision model](#decision_modelsname-optional) is priced under its own name: set
+`upstream` to that name and `model` to the entry's `model` (the router's id also
+matches).
+
+```toml
+[[server.spend.pricing.overrides]]
+upstream = "decide"
+model = "inception/mercury-decide:free"
+input = 0.10
+output = 0.40
+cache_read = 0.10
+cache_write = 0.10
+```
+
+Without a row, a `model` in the built-in price table is billed at its list price, and any
+other at the unknown-model rate above. A reply that reports no `usage` is billed by an
+estimate from its size, which usually bills too little. The charge goes to the caller whose
+turn was judged, also when a passthrough route serves the turn. Only a `2xx` reply is
+billed. A row for a decision model warns when no router asks that model, or when `model`
+matches neither id.
 
 ### `[server.spend.enforcement]` (optional)
 
@@ -1001,13 +1024,17 @@ base_threshold = 0.5
 | :-- | :-- | :-- |
 | `type` | ✅ required | `llm_classifier` |
 | `mode` | ✅ required | `capability` |
-| `classifier_target` | ✅ required | Public model id of the judge. Consulted, never served |
+| `classifier_target` | ✅ required | Public model id of the judge, or a [decision model](#decision_modelsname-optional) name. Consulted, never served |
 | `strong_target` | ✅ required | Model id for a task the judge is not confident about |
 | `weak_target` | ✅ required | Model id for a task the judge expects to be solved |
-| `base_threshold` | ✅ required | Lowest solve probability that still routes to `weak_target`, in `(0.0, 1.0]` |
+| `base_threshold` | ✅ required for a chat-model judge | Lowest solve probability that still routes to `weak_target`, in `(0.0, 1.0]`. Refused beside a decision model judge |
 | `threshold_step` | `0.0` | Finite and non-negative; added once for an uncertain verdict, twice for an unsupported one, and `unmatched_steps` times (once by default) for an unmatched one. `base_threshold + 2 × threshold_step` must be at most `1.0` |
 | `unmatched_steps` | `1` | How many times `threshold_step` is added for an unmatched verdict: `0`, `1`, or `2`. No effect while `threshold_step` is `0` |
 | `prompt` | packaged prompt | Replaces the packaged capability prompt. The schema is sent separately as structured-output configuration, so the prompt must not contain `{{RESPONSE_SCHEMA}}`, and must not be blank |
+| `decision` | — | [The `decision` table](#the-decision-table), for a decision model judge only |
+
+With a [decision model](#decision_modelsname-optional) judge, `base_threshold`,
+`threshold_step`, `unmatched_steps`, `prompt`, and `max_output_tokens` are refused.
 
 **`mode = "custom"`** — you supply the prompt and the JSON Schema, and a JSON
 Pointer picks a **model group name** out of the verdict. The first model of that
@@ -1049,7 +1076,7 @@ Both modes share these, and the six [per-call bounds](#per-call-bounds):
 | :-- | :-- | :-- |
 | `classify_trigger` | `every_request` | When the judge runs. `every_request` judges every turn, tool continuations included. `user_turn` judges each new human user turn and retains that target across the tool calls between them. `new_session` judges once and reuses that target for the session |
 | `message_hash_fallback` | `false` | Keys retention on the first user message, for clients that send no session id. Requires `classify_trigger = "new_session"`; setting it on another trigger is a startup error |
-| `recent_turn_window` | unset | When set, trailing turns the judge additionally sees. Must be at least `1` |
+| `recent_turn_window` | unset | When set, trailing turns the judge additionally sees. Must be at least `1`. A decision model judge always has a window, `10` when unset |
 | `judge_max_images` | unset (no limit) | Images in the latest user message the judge may see. `0` sends the text with a placeholder for each image. A positive limit does not trim: a judged turn over it goes to the default target without a judge call, as outcome `input_rejected`. Also accepted on the classifier form of [`[models.subagents]`](#modelssubagents-optional), not on `escalation` or `composite`. See [Images the judge sees](/guides/llm-classifier/#images-the-judge-sees) |
 | `max_output_tokens` | `4096` | Completion-token ceiling on the judge verdict. Must be at least `1` |
 
@@ -1061,8 +1088,9 @@ turn is over `judge_max_images`, the turn goes to the algorithm's default —
 retention, the budget, and probes behave is in the
 [LLM Classifier guide](/guides/llm-classifier/#when-the-judge-runs).
 
-Every target and every judge is an ordinary public model id under the same
-one-hop rule as the stage router's, and a judge must not resolve to a
+Every target and every judge, except a
+[decision model](#decision_modelsname-optional), is an ordinary public model id under
+the same one-hop rule as the stage router's, and a chat-model judge must not resolve to a
 **passthrough** route for the reason given
 [above](#modelsrouterclassifier-optional).
 
@@ -1160,10 +1188,11 @@ confidence_threshold = 0.5
 | Key | Default | Meaning |
 | :-- | :-- | :-- |
 | `type` | ✅ required | `composite` |
-| `classifier.target` | ✅ required | Public model id of the tier judge. Consulted, never served |
-| `classifier.base_threshold` | ✅ required | Lowest `p_solve` that still routes to the efficient tier, in `(0.0, 1.0]` |
+| `classifier.target` | ✅ required | Public model id of the tier judge, or a [decision model](#decision_modelsname-optional) name. Consulted, never served |
+| `classifier.base_threshold` | ✅ required for a chat-model judge | Lowest `p_solve` that still routes to the efficient tier, in `(0.0, 1.0]`. Refused beside a decision model judge |
 | `classifier.classify_trigger` | ✅ required | `user_turn` re-picks the tier on each human user turn; `new_session` picks once and holds it. `every_request` is **rejected** here — a judge call per tool step is the cost this type exists to avoid |
 | `classifier.message_hash_fallback` | `false` | Retains the tier by hashing the first user message, for clients that send no session id |
+| `classifier.decision` | — | [The `decision` table](#the-decision-table), for a decision model judge only |
 | `stage.capable_target` | ✅ required | Capable tier |
 | `stage.efficient_target` | ✅ required | Efficient tier |
 | `stage.confidence_threshold` | ✅ required | Corroboration a decisive signal needs, in `(0.0, 1.0]` |
@@ -1586,6 +1615,69 @@ Three rules differ from the `[models.router]` form:
 The six [per-call bounds](#per-call-bounds) go on this table, since it is the
 one making the calls. The judge is held to the same rules as any other: one hop
 and no passthrough route.
+
+## `[decision_models.<name>]` (optional)
+
+A **decision model** answers a router's question with a probability for each of a fixed
+set of choices. It only judges: it never answers a turn and is not listed in
+`/v1/models`. Only the judge of a [`composite`](#type--composite) router or of an
+[`llm_classifier` in `mode = "capability"`](#type--llm_classifier) may name it. Any
+other use fails the load. The
+[LLM Classifier guide](/guides/llm-classifier/#use-a-decision-model-as-the-judge)
+explains how it routes and what it receives.
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+```
+
+| Key | Required | Meaning |
+| :-- | :-- | :-- |
+| `endpoint` | ✅ | Full URL of the service's decision route. `https`, or `http` on a loopback host, without userinfo |
+| `api_key_env` | ✅ | Environment variable that holds the service's key. Read on each call and sent as `Authorization: Bearer`. The name must not contain `=` |
+| `model` | ✅ | Model name sent to the service |
+
+A judge writes `<name>`, with or without the `[1m]` hint. The name itself must not be
+empty or end in `[1m]`, and must not equal a provider name, a `[[models]]` id, or a
+`[[routes]]` model. The service must speak the System One format. Calls to an `http`
+loopback endpoint bypass the host proxy, and no call follows a redirect.
+
+For [admission](/guides/routing/#judge-calls), a decision model counts as a judge that
+uses a gateway credential.
+
+### The `decision` table
+
+`[models.router.decision]` on a `capability` classifier, or
+`[models.router.classifier.decision]` on a composite router. It is optional. Beside a
+chat-model judge it fails the load, even when empty.
+
+| Key | Default | Meaning |
+| :-- | :-- | :-- |
+| `cutoff` | `0.6` on `capability`, `0.92` on `composite` | From `0` to `1`. The turn is capable when the compared probability is strictly above it |
+| `instructions` | packaged | Replaces the default instructions |
+| `choices` | `capable` and `efficient` | Array of `{ id, description }`. Must not be empty, and ids must not repeat |
+| `apply_cutoff_to` | `capable` | The choice whose probability is compared with `cutoff`. Must name a choice |
+
+The default question asks whether the task should start with the capable or the
+efficient model, aiming for higher whole-task success first and lower total cost
+second. Custom `choices` without a `capable` id need `apply_cutoff_to`:
+
+```toml
+# On a composite router, write [models.router.classifier.decision].
+[models.router.decision]
+cutoff = 0.7
+instructions = "Pick the kind of model this task needs."
+apply_cutoff_to = "hard"
+choices = [
+  { id = "hard", description = "The task needs the more capable model." },
+  { id = "routine", description = "The efficient model can complete the task." },
+]
+```
+
+[Per-call bounds](#per-call-bounds) `judge_timeout_ms`, `judge_max_response_bytes`, and
+`max_judge_calls` apply to a decision call.
 
 ## `[store]` (optional)
 

@@ -1,0 +1,14 @@
+{
+  "track_id": "decision-model-judge-20261223",
+  "type": "feature",
+  "status": "completed",
+  "created_at": "2026-12-23T11:24:10Z",
+  "updated_at": "2026-12-23T17:04:50Z",
+  "issue": "#943",
+  "pr": "#953",
+  "project": "2",
+  "project_item_id": "PVTI_lADODf_st84BRosizhUR1gs",
+  "issue_linked": true,
+  "code_branch": "amondnet/decision-model-judge",
+  "code_pr": "#953"
+}

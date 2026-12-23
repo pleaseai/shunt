@@ -43,6 +43,19 @@ impl Write for BufferWriter {
     }
 }
 
+/// [`set_default`] with a buffer, for an async test that reads the lines this
+/// thread logged while the guard lived.
+pub fn set_default_buffered() -> (tracing::subscriber::DefaultGuard, Arc<Mutex<Vec<u8>>>) {
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let writer_output = Arc::clone(&output);
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || BufferWriter(Arc::clone(&writer_output)))
+        .with_ansi(false)
+        .without_time()
+        .finish();
+    (set_default(subscriber), output)
+}
+
 pub fn capture_logs<T>(run: impl FnOnce() -> T) -> (T, String) {
     let output = Arc::new(Mutex::new(Vec::new()));
     let writer_output = Arc::clone(&output);

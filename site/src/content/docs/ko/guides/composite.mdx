@@ -51,6 +51,60 @@ stage 테이블은 **`picker`를 받지 않습니다** — 그 티어는 classif
 `user_turn`에서는 새 사용자 턴이 유지를 해제합니다. 여섯 개 [호출당 한도](/ko/reference/configuration/#호출당-한도)는
 두 하위 테이블이 아니라 `[models.router]`에 놓습니다.
 
+## 결정 모델을 판정 모델로 쓰기
+
+판정 모델로 [결정 모델](/ko/reference/configuration/#decision_modelsname-선택)을 쓸 수
+있습니다. 결정 모델은 정해진 선택지마다 확률을 돌려줍니다.
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+
+[[models]]
+id = "claude-composite-decided"
+
+[models.router]
+type = "composite"
+
+[models.router.classifier]
+target = "decide"
+classify_trigger = "user_turn"
+
+[models.router.classifier.decision]
+cutoff = 0.92
+
+[models.router.stage]
+capable_target = "claude-opus-4-8"
+efficient_target = "claude-sonnet-4-6"
+confidence_threshold = 0.5
+```
+
+`capable`의 확률이 `cutoff`(기본값 `0.92`)를 초과하면 강한 티어가 fall-open 티어가 됩니다.
+그렇지 않으면 효율 티어가 됩니다. 신호가 결정하는 턴은 여전히 신호가 결정합니다.
+`classify_trigger`는 여전히 필수이며, `classifier.base_threshold`를 적으면 설정 로드가
+실패합니다.
+
+**확률은 보정되어 있지 않습니다.** 컷오프는 자신의 트래픽으로 조정하세요. 기본값이 `capability`
+분류기의 `0.6`과 다르므로, 판정 모델을 두 라우터 타입 사이에서 옮기면 강한 모델을 고르는 빈도가
+달라집니다. shunt는 채팅 모델 판정 모델 대신 결정 모델을 쓰라고 권장하지 않습니다. 둘의 지연
+시간, 비용, 라우팅 일치도를 실제 트래픽에서 비교한 적이 없으므로, 먼저 자신의 트래픽에서 세
+가지를 모두 비교하세요.
+
+**대화는 결정 서비스로 전송됩니다.** 판정 모델은 항상 첫 작업과 최근 10개 턴을 보내며, 도구 호출,
+도구 결과, 이미지가 포함됩니다. `stage.recent_turn_window`는 신호에만 쓰이므로 이 범위를 바꾸지
+않습니다.
+도구 호출과 그 결과를 함께 두기 위해 조금 더 많이 보낼 수 있습니다. 대화 안의 `system` 메시지는
+턴으로 세며 함께 보내지만, 최상위 system 프롬프트는 보내지 않습니다.
+컴포지트의 판정 모델에는 이미지 한도가 없습니다. 이미지를 거부하는 서비스에서는 아래의
+대체 동작이 일어납니다.
+
+실패한 결정 호출은 실패한 채팅 모델 판정 호출처럼 처리됩니다. 세션은 이미 들고 있는 티어를
+유지하고, 없으면 효율 티어를 씁니다. 무엇을 보내는지, 어떤 서비스를 쓸 수 있는지, 호출이 어떻게
+청구되는지는 [LLM 분류기 가이드](/ko/guides/llm-classifier/#결정-모델을-판정-모델로-쓰기)에
+있습니다.
+
 ## 판정 모델에 닿지 못할 때
 
 classifier가 닿지 못한 턴은 `stage.efficient_target`으로 fall-open하며, 이는 업스트림의

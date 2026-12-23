@@ -48,6 +48,56 @@ stage 表**不接受 `picker`** —— 那个档位由 classifier 提供 —— 
 高效档位(`efficient_hold`)。在 `user_turn` 下,新的用户回合会解除保持。六个[每次调用的上限](/zh-cn/reference/configuration/#每次调用的上限)放在
 `[models.router]` 上,而不是放进两张子表里。
 
+## 用决策模型做裁判
+
+裁判可以是一个[决策模型](/zh-cn/reference/configuration/#decision_modelsname可选),它为一组固定选项中的
+每一项返回一个概率:
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+
+[[models]]
+id = "claude-composite-decided"
+
+[models.router]
+type = "composite"
+
+[models.router.classifier]
+target = "decide"
+classify_trigger = "user_turn"
+
+[models.router.classifier.decision]
+cutoff = 0.92
+
+[models.router.stage]
+capable_target = "claude-opus-4-8"
+efficient_target = "claude-sonnet-4-6"
+confidence_threshold = 0.5
+```
+
+当 `capable` 的概率严格高于 `cutoff`(默认 `0.92`)时,强力档位成为 fall-open 档位,否则为高效
+档位。信号能定夺的回合仍由信号定夺。`classify_trigger` 依然必填,而写了
+`classifier.base_threshold` 会导致配置加载失败。
+
+**这个概率没有经过校准。** 请用你自己的流量来调整阈值。这个默认值与 `capability` 分类器的
+`0.6` 不同,因此把一个裁判在两种路由器类型之间移动,会改变选中强力模型的频率。shunt 不建议用
+决策模型取代聊天模型裁判。两者的延迟、成本和路由一致性还没有在真实流量上比较过,所以请先在你
+自己的流量上把这三项都比较一遍。
+
+**对话会发送给决策服务。** 裁判总是发送开头的任务和最后 10 个回合,其中包括工具调用、工具结果
+和图片。`stage.recent_turn_window` 只作用于信号,不会改变这个范围。
+为了让工具调用与其结果保持在一起,发送的内容可能略多。对话内部的 `system` 消息算作回合并会
+发送,但顶层的 system 提示词不会发送。
+组合路由的裁判没有图片上限。
+拒收图片的服务会引发下述回退。
+
+决策调用失败的处理方式与聊天模型裁判调用失败相同。会话保持已经持有的档位,没有时取高效档位。
+会发送什么、可以使用哪些服务、这次调用如何计费,见
+[LLM 分类器指南](/zh-cn/guides/llm-classifier/#用决策模型做裁判)。
+
 ## 够不到裁判时
 
 裁判够不到的回合回落到 `stage.efficient_target`,这既是上游的规则,也是没有请求体的那些接口

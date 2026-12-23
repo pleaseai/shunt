@@ -448,7 +448,7 @@ fn the_threshold_rules_are_enforced_by_key() {
     // so a naive `v < 0.0 || v > 1.0` check would accept it.
     for value in [0.0, -0.1, 1.1, f64::NAN] {
         let mut router = fixture(CAPABILITY);
-        capability(&mut router).base_threshold = value;
+        capability(&mut router).base_threshold = Some(value);
         assert!(
             matches!(
                 validate(router).unwrap_err(),
@@ -461,7 +461,7 @@ fn the_threshold_rules_are_enforced_by_key() {
     // non-finite step is refused outright — libsy's own rule, at load.
     for step in [-0.1, f64::NAN, 0.3] {
         let mut router = fixture(CAPABILITY);
-        capability(&mut router).threshold_step = step;
+        capability(&mut router).threshold_step = Some(step);
         assert!(
             matches!(
                 validate(router).unwrap_err(),
@@ -475,7 +475,7 @@ fn the_threshold_rules_are_enforced_by_key() {
 #[test]
 fn a_zero_max_output_tokens_is_rejected() {
     let mut router = fixture(CAPABILITY);
-    capability(&mut router).max_output_tokens = 0;
+    capability(&mut router).max_output_tokens = Some(0);
     assert!(matches!(
         validate(router).unwrap_err(),
         ConfigError::ZeroMaxOutputTokens { ref model } if model == "claude-classified"

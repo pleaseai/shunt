@@ -17,13 +17,25 @@
 
 use std::collections::BTreeMap;
 
-use crate::config::{Config, ConfigError};
+use crate::config::{Config, ConfigError, DecisionSettings};
 
 use super::{
     AdvisorRouterConfig, CallBounds, ClassifierPolicy, ClassifyTrigger, CompositeRouterConfig,
     CustomClassifierConfig, LlmClassifierConfig, ANY_GROUP, JUDGE_GROUP,
 };
 use crate::config::SubagentsClassifierConfig;
+
+/// The keys of one router that depend on its judge's kind.
+struct JudgeKeys<'a> {
+    /// The table the judge is named in, as an error spells it.
+    table: &'static str,
+    base_threshold_key: &'static str,
+    judge: &'a str,
+    base_threshold: Option<f64>,
+    /// Other chat-model keys this router has, each with whether it is written.
+    chat_only: &'a [(&'static str, bool)],
+    decision: Option<&'a DecisionSettings>,
+}
 
 /// The keys a custom classifier shares between its router and overlay forms.
 struct CustomGroups<'a> {
@@ -44,15 +56,27 @@ impl Config {
         CallBounds::validate(model_id, classifier.bound_keys())?;
         match classifier {
             LlmClassifierConfig::Capability(capability) => {
-                validate_threshold(model_id, "base_threshold", capability.base_threshold)?;
-                validate_threshold_step(
+                if let Some(base) = self.validate_judge_kind(
                     model_id,
-                    capability.base_threshold,
-                    capability.threshold_step,
-                )?;
+                    JudgeKeys {
+                        table: "router",
+                        base_threshold_key: "base_threshold",
+                        judge: &capability.classifier_target,
+                        base_threshold: capability.base_threshold,
+                        chat_only: &[
+                            ("threshold_step", capability.threshold_step.is_some()),
+                            ("unmatched_steps", capability.unmatched_steps.is_some()),
+                            ("prompt", capability.prompt.is_some()),
+                            ("max_output_tokens", capability.max_output_tokens.is_some()),
+                        ],
+                        decision: capability.decision.as_ref(),
+                    },
+                )? {
+                    validate_threshold_step(model_id, base, capability.threshold_step())?;
+                }
                 validate_judge_runtime(
                     model_id,
-                    capability.max_output_tokens,
+                    capability.max_output_tokens(),
                     capability.recent_turn_window,
                     capability.message_hash_fallback,
                     capability.classify_trigger,
@@ -93,10 +117,16 @@ impl Config {
         composite: &CompositeRouterConfig,
     ) -> Result<(), ConfigError> {
         CallBounds::validate(model_id, composite.bound_keys())?;
-        validate_threshold(
+        self.validate_judge_kind(
             model_id,
-            "classifier.base_threshold",
-            composite.classifier.base_threshold,
+            JudgeKeys {
+                table: "router.classifier",
+                base_threshold_key: "classifier.base_threshold",
+                judge: &composite.classifier.target,
+                base_threshold: composite.classifier.base_threshold,
+                chat_only: &[],
+                decision: composite.classifier.decision.as_ref(),
+            },
         )?;
         validate_threshold(
             model_id,
@@ -121,6 +151,56 @@ impl Config {
             self.validate_judge_is_injecting(model_id, &key, judge)?;
         }
         Ok(())
+    }
+
+    /// The judge's kind decides which keys are legal beside it. Returns the
+    /// threshold of a chat-model judge, and `None` for a decision model.
+    fn validate_judge_kind(
+        &self,
+        model_id: &str,
+        keys: JudgeKeys<'_>,
+    ) -> Result<Option<f64>, ConfigError> {
+        let judge = keys.judge.to_string();
+        let model = model_id.to_string();
+        if self.decision_model(keys.judge).is_none() {
+            if keys.decision.is_some() {
+                return Err(ConfigError::DecisionSettingsForChatJudge {
+                    model,
+                    key: format!("{}.decision", keys.table),
+                    judge,
+                });
+            }
+            let Some(value) = keys.base_threshold else {
+                return Err(ConfigError::MissingBaseThreshold {
+                    model,
+                    key: keys.base_threshold_key,
+                    judge,
+                });
+            };
+            validate_threshold(model_id, keys.base_threshold_key, value)?;
+            return Ok(Some(value));
+        }
+        // Presence, not value, and before any range rule: a written default
+        // conflicts too.
+        let base = ("base_threshold", keys.base_threshold.is_some());
+        let written = std::iter::once(&base)
+            .chain(keys.chat_only)
+            .find(|(_, written)| *written);
+        if let Some((key, _)) = written {
+            return Err(ConfigError::DecisionJudgeSettingConflict {
+                model,
+                key: format!("{}.{key}", keys.table),
+                judge,
+            });
+        }
+        if let Some((key, reason)) = keys.decision.and_then(DecisionSettings::problem) {
+            return Err(ConfigError::InvalidDecisionSetting {
+                model,
+                key: format!("{}.decision.{key}", keys.table),
+                reason,
+            });
+        }
+        Ok(None)
     }
 
     /// `type = "advisor"`.

@@ -30,12 +30,16 @@ use switchyard_protocol::{Category, ModelId};
 
 use crate::config::{
     AdvisorRouterConfig, CapabilityClassifierConfig, ClassifierPolicy, ClassifyTrigger,
-    CompositeRouterConfig, CompositeStageConfig, CustomClassifierConfig,
+    CompositeRouterConfig, CompositeStageConfig, CustomClassifierConfig, DecisionSettings,
     LlmClassifierConfig as ShuntClassifierConfig, RouterConfig, SubagentsClassifierConfig,
     ToolSemanticsConfig, DEFAULT_MAX_OUTPUT_TOKENS,
 };
 use crate::routing::driven::retention::{Policy, Retention};
 use crate::routing::driven::{budget::JudgeBudget, DrivenEntry, GatedKind};
+
+/// shunt's cutoff for a decision model judging a composite router; libsy's own
+/// default is 0.6. A capability classifier keeps libsy's.
+const COMPOSITE_DECISION_CUTOFF: f64 = 0.92;
 
 /// Build the algorithm a driven `[models.router]` names and drop it, reporting
 /// upstream's message on failure.
@@ -43,10 +47,12 @@ use crate::routing::driven::{budget::JudgeBudget, DrivenEntry, GatedKind};
 /// Takes the whole [`RouterConfig`] rather than a payload so a driven type
 /// added later cannot reach the request path without an arm here: the `_` arm
 /// below is the pure lane, which builds nothing.
-pub(crate) fn check_buildable(router: &RouterConfig) -> Result<(), String> {
+pub(crate) fn check_buildable(router: &RouterConfig, decision_judge: bool) -> Result<(), String> {
     match router {
-        RouterConfig::LlmClassifier(classifier) => build_classifier(classifier).map(drop),
-        RouterConfig::Composite(composite) => build_composite(composite).map(drop),
+        RouterConfig::LlmClassifier(classifier) => {
+            build_classifier(classifier, decision_judge).map(drop)
+        }
+        RouterConfig::Composite(composite) => build_composite(composite, decision_judge).map(drop),
         RouterConfig::Advisor(advisor) => build_advisor(advisor).map(drop),
         _ => Ok(()),
     }
@@ -75,10 +81,13 @@ pub(crate) fn check_subagents_buildable(
     .map_err(|error| error.to_string())
 }
 
-fn build_classifier(classifier: &ShuntClassifierConfig) -> Result<LlmTaskClassifier, String> {
+fn build_classifier(
+    classifier: &ShuntClassifierConfig,
+    decision_judge: bool,
+) -> Result<LlmTaskClassifier, String> {
     let config = match classifier {
         ShuntClassifierConfig::Capability(capability) => LlmClassifierConfig::Capability {
-            config: capability_config(capability),
+            config: capability_config(capability, decision_judge)?,
         },
         ShuntClassifierConfig::Custom(custom) => LlmClassifierConfig::Custom {
             default_target: category(&custom.default_target)?,
@@ -106,13 +115,38 @@ fn build_advisor(advisor: &AdvisorRouterConfig) -> Result<AdvisorGate, String> {
     AdvisorGate::new(advisor.to_libsy()).map_err(|error| error.to_string())
 }
 
-fn build_composite(composite: &CompositeRouterConfig) -> Result<CompositeRouter, String> {
-    let judge = TaskClassifierConfig {
-        judge: CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
-            base_threshold: composite.classifier.base_threshold,
+fn build_composite(
+    composite: &CompositeRouterConfig,
+    decision_judge: bool,
+) -> Result<CompositeRouter, String> {
+    // Upstream runs one of two independent stage profiles: the first after an
+    // efficient verdict (or none), the second after a capable one.
+    CompositeRouter::new(
+        CompositeJudgeConfig::Capability(composite_judge(composite, decision_judge)?),
+        composite_stage(&composite.stage, PickerMode::EfficientFirst),
+        composite_stage(&composite.stage, PickerMode::CapableFirst),
+    )
+    .map_err(|error| error.to_string())
+}
+
+fn composite_judge(
+    composite: &CompositeRouterConfig,
+    decision_judge: bool,
+) -> Result<TaskClassifierConfig, String> {
+    let judge_config = if decision_judge {
+        decision_judge_config(
+            composite.classifier.decision.as_ref(),
+            Some(COMPOSITE_DECISION_CUTOFF),
+        )
+    } else {
+        CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
+            base_threshold: chat_threshold(composite.classifier.base_threshold)?,
             max_output_tokens: DEFAULT_MAX_OUTPUT_TOKENS,
             ..LlmCapabilityConfig::default()
-        }),
+        })
+    };
+    Ok(TaskClassifierConfig {
+        judge: judge_config,
         classify_trigger: composite
             .classifier
             .classify_trigger
@@ -120,15 +154,7 @@ fn build_composite(composite: &CompositeRouterConfig) -> Result<CompositeRouter,
             .to_libsy(),
         message_hash_fallback: composite.classifier.message_hash_fallback,
         ..TaskClassifierConfig::default()
-    };
-    // Upstream runs one of two independent stage profiles: the first after an
-    // efficient verdict (or none), the second after a capable one.
-    CompositeRouter::new(
-        CompositeJudgeConfig::Capability(judge),
-        composite_stage(&composite.stage, PickerMode::EfficientFirst),
-        composite_stage(&composite.stage, PickerMode::CapableFirst),
-    )
-    .map_err(|error| error.to_string())
+    })
 }
 
 fn composite_stage(stage: &CompositeStageConfig, mode: PickerMode) -> LibsyStageConfig {
@@ -142,12 +168,31 @@ fn composite_stage(stage: &CompositeStageConfig, mode: PickerMode) -> LibsyStage
     profile
 }
 
-fn capability_config(capability: &CapabilityClassifierConfig) -> TaskClassifierConfig {
+/// Validation requires the key for a chat-model judge, so the error is
+/// defensive.
+fn chat_threshold(base_threshold: Option<f64>) -> Result<f64, String> {
+    base_threshold.ok_or_else(|| "base_threshold is required for a chat-model judge".to_string())
+}
+
+fn decision_judge_config(
+    settings: Option<&DecisionSettings>,
+    default_cutoff: Option<f64>,
+) -> CapabilityJudgeConfig {
+    let settings = settings.cloned().unwrap_or_default();
+    CapabilityJudgeConfig::Decision(settings.to_libsy(default_cutoff))
+}
+
+fn capability_config(
+    capability: &CapabilityClassifierConfig,
+    decision_judge: bool,
+) -> Result<TaskClassifierConfig, String> {
     let defaults = LlmCapabilityConfig::default();
-    TaskClassifierConfig {
-        judge: CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
-            base_threshold: capability.base_threshold,
-            threshold_step: capability.threshold_step,
+    let judge = if decision_judge {
+        decision_judge_config(capability.decision.as_ref(), None)
+    } else {
+        CapabilityJudgeConfig::Llm(LlmCapabilityConfig {
+            base_threshold: chat_threshold(capability.base_threshold)?,
+            threshold_step: capability.threshold_step(),
             unmatched_steps: capability
                 .unmatched_steps
                 .unwrap_or(defaults.unmatched_steps),
@@ -157,15 +202,18 @@ fn capability_config(capability: &CapabilityClassifierConfig) -> TaskClassifierC
                 .map_or_else(ClassifierContractConfig::default, |prompt| {
                     ClassifierContractConfig::default().with_prompt(prompt.clone())
                 }),
-            max_output_tokens: capability.max_output_tokens,
+            max_output_tokens: capability.max_output_tokens(),
             ..defaults
-        }),
+        })
+    };
+    Ok(TaskClassifierConfig {
+        judge,
         classify_trigger: capability.classify_trigger.to_libsy(),
         message_hash_fallback: capability.message_hash_fallback,
         recent_turn_window: capability.recent_turn_window,
         judge_max_images: capability.judge_max_images,
         ..TaskClassifierConfig::default()
-    }
+    })
 }
 
 fn custom_config_of(custom: &CustomClassifierConfig) -> Result<LibsyCustomConfig, String> {
@@ -238,10 +286,14 @@ fn tool_semantics(semantics: &ToolSemanticsConfig) -> ToolSemantics {
 /// request: libsy's affinity map and a composite's retained tiers live inside
 /// the algorithm instance, so a per-request build would forget the session
 /// every turn — which is exactly the state `classify_trigger` exists to keep.
-pub(super) fn router_entry(router: &RouterConfig) -> Result<Option<DrivenEntry>, String> {
+pub(super) fn router_entry(
+    router: &RouterConfig,
+    decision_judge: bool,
+) -> Result<Option<DrivenEntry>, String> {
     let entry = match router {
         RouterConfig::LlmClassifier(classifier) => {
-            let algorithm = Arc::new(build_classifier(classifier)?) as Arc<dyn Algorithm>;
+            let algorithm =
+                Arc::new(build_classifier(classifier, decision_judge)?) as Arc<dyn Algorithm>;
             DrivenEntry {
                 algorithm,
                 models: Arc::new(RuntimeModels::new(classifier_models(classifier)?)),
@@ -250,13 +302,15 @@ pub(super) fn router_entry(router: &RouterConfig) -> Result<Option<DrivenEntry>,
                 bounds: classifier.bounds(),
                 algorithm_label: router.algorithm(),
                 budget: JudgeBudget::new(),
+                decision: None,
                 tiers: None,
                 gated: classifier.is_gated().then_some(GatedKind::Escalation),
                 retention: Retention::new(classifier_policy(classifier)),
             }
         }
         RouterConfig::Composite(composite) => {
-            let algorithm = Arc::new(build_composite(composite)?) as Arc<dyn Algorithm>;
+            let algorithm =
+                Arc::new(build_composite(composite, decision_judge)?) as Arc<dyn Algorithm>;
             let capable = composite.stage.capable_target.clone();
             let efficient = composite.stage.efficient_target.clone();
             DrivenEntry {
@@ -286,6 +340,7 @@ pub(super) fn router_entry(router: &RouterConfig) -> Result<Option<DrivenEntry>,
                 bounds: composite.bounds(),
                 algorithm_label: router.algorithm(),
                 budget: JudgeBudget::new(),
+                decision: None,
                 tiers: Some((capable, efficient)),
                 gated: None,
                 retention: Retention::new(Policy::CompositeTier),
@@ -313,6 +368,7 @@ pub(super) fn router_entry(router: &RouterConfig) -> Result<Option<DrivenEntry>,
                 bounds: advisor.bounds(),
                 algorithm_label: router.algorithm(),
                 budget: JudgeBudget::new(),
+                decision: None,
                 tiers: None,
                 gated: Some(GatedKind::Advisor),
                 // An advisor retains no target between turns: it reviews the
@@ -355,6 +411,7 @@ pub(super) fn overlay_entry(classifier: &SubagentsClassifierConfig) -> Result<Dr
         bounds: classifier.bounds(),
         algorithm_label: "subagents",
         budget: JudgeBudget::new(),
+        decision: None,
         tiers: None,
         // An overlay is custom-only, and custom mode decides before any answer
         // is made — there is no turn for it to retain.
@@ -477,3 +534,7 @@ fn group_models(
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "build_tests.rs"]
+mod tests;

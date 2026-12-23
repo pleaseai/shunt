@@ -1773,3 +1773,56 @@ turn's end at its `message_stop` frame, and the single-message check
 
 `prefill_router` is PR 7, shipped as §6 above. With this PR every algorithm in
 ADR-0005's list is hosted.
+
+## 9. Decision model judges (issue #943)
+
+### What it is
+
+A decision model gets a question with fixed choices and returns a probability for
+each choice. The judge of a `composite` router, or of an `llm_classifier` in
+`mode = "capability"`, may be one. An entry whose judge is a chat model is
+unchanged.
+
+libsy builds the question, applies the cutoff, and falls back on a failed call
+(`CapabilityJudgeConfig::Decision`). shunt supplies the registration, the
+settings, and the System One client (`src/routing/serve/decision.rs`), which
+matches `crates/libsy-llm-client/src/system_one.rs` upstream at `v0.5.0`. The
+OpenAI Decisions format is not supported.
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+
+# composite: [models.router.classifier] has target = "decide"
+[models.router.classifier.decision]
+cutoff = 0.92
+```
+
+### Rules
+
+| Rule | Behavior |
+| :-- | :-- |
+| Who may name it | `classifier_target` of a capability classifier and `classifier.target` of a composite router. Any other use is a load error |
+| Name | Not empty, no `[1m]` suffix, and not a provider name, a `[[models]]` id, or a `[[routes]]` model. A judge may write the `[1m]` hint |
+| `endpoint` | `https`, or `http` on loopback, without userinfo |
+| Cutoff | Capable when the `apply_cutoff_to` probability is strictly above `cutoff`: default `0.6` on `capability` (libsy's) and `0.92` on `composite` (set by shunt, as Switchyard's composite route does) |
+| Other `decision` keys | `instructions`, `choices` (`{ id, description }`), `apply_cutoff_to`; the defaults are libsy's `capable` and `efficient` question |
+| Chat-judge keys | `base_threshold`, `threshold_step`, `unmatched_steps`, `prompt`, and `max_output_tokens` are load errors. `decision` beside a chat-model judge is too |
+| Judged input | The opening task and the last `recent_turn_window` turns, `10` by default, with tool calls, tool results, and images. A composite always uses `10`. The window starts earlier when needed to keep a tool call with its result. Inline `system` messages count as turns and are sent; the top-level system prompt is not |
+| Images | `judge_max_images` applies on `capability`. A composite has no limit |
+| Admission | Counts as a judge that injects a gateway credential |
+| Failure | The fallback of a chat-model judge on the same entry. One attempt, no redirects, under `judge_timeout_ms`, `judge_max_response_bytes`, and `max_judge_calls` |
+| Metrics | `shunt.router.judge_calls` only, not `shunt.requests`. An unset key counts as `upstream_error` without a request; a refusal or unusable probability as `invalid_reply` |
+| Spend | Billed to the judged caller. A pricing override names the decision model as `upstream`. A reply without `usage` bills the reply-size estimate |
+
+The call has its own HTTP client and builds its headers from scratch. The key is
+read from `api_key_env` only, never through the provider lookup, which can fall
+back to a stored Codex login. An `http` endpoint bypasses the host proxy, because
+a proxy would carry the key off the machine in clear text.
+
+The probability is not calibrated. Latency, cost, and routing agreement against a
+chat-model judge have not been measured, so the user documentation does not
+recommend a decision model over one. shunt has been tested against a mock
+service only.

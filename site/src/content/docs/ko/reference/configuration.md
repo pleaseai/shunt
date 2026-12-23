@@ -220,7 +220,7 @@ key = "${file:/run/secrets/shunt-reporting-key}"
 
 | 키 | 필수 | 의미 |
 | :-- | :-- | :-- |
-| `upstream` | 예 | 구성된 upstream 이름이어야 함 |
+| `upstream` | 예 | 구성된 upstream 이름이거나 [`[decision_models]`](#decision_modelsname-선택) 항목 이름이어야 함 |
 | `model` | 예 | 클라이언트 또는 upstream 모델 id. 대소문자 구분 없이 매칭 |
 | `input`, `output`, `cache_read`, `cache_write` | 예 | 100만 토큰당 USD. 각각 최소 `0.001`, 최대 `18,446,744,073` |
 
@@ -239,11 +239,32 @@ cache_read = 0.33
 cache_write = 4.125
 ```
 
-범위를 벗어난 multiplier, 누락되었거나 범위를 벗어난 rate, 비어 있는 `upstream`, 구성되지 않은 upstream을 가리키는 `upstream`, 한 upstream에서 같은 모델을 가리키는 두 행은 모두 부팅 시 검증에 실패합니다. 두 행은 문자열이 같을 때가 아니라 같은 모델을 가리킬 때 충돌합니다. `claude-sonnet-4-6`과 `claude-sonnet-4-6-20260217`은 하나의 모델입니다. 내장 모델도 아니고, **해당 행의 `upstream`에서** 어떤 `[[models]]`·`[[routes]]`·`[[route_prefixes]]` 항목으로도 요청할 수 없는 `model`은 오류 대신 경고를 기록합니다. 이 검사는 upstream 단위이며 prefix 라우트도 포함하고, prefix는 라우팅과 달리 대소문자를 구분하지 않고 비교합니다(단, 라우팅은 첫 번째 일치를 사용하므로 다른 곳으로 라우팅하는 앞선 prefix가 대소문자까지 동일한 접두사로 포함하는 prefix는 가려져 포함되지 않습니다). 행은 요청 모델과 대소문자 구분 없이 매칭되므로, 그 모델의 어떤 철자든 해당 upstream으로 라우팅되면 행은 도달 가능하며, 철자를 고르는 쪽은 클라이언트이기 때문입니다. 다른 upstream의 `upstream_model`로만 매핑된 모델은 여전히 경고 대상이고, 해당 행의 upstream에 있는 `[[route_prefixes]]` 항목이 서빙하는 모델은 경고하지 않습니다. `[models.router]` id는 그 라우터의 target과 judge가 해석되는 upstream에서 요청할 수 있고(judge 호출도 라우터 id로 가격이 매겨집니다) `noop` 라우터는 스스로 upstream을 호출하지 않습니다. 같은 항목의 `[models.subagents]` 오버레이는 그 호출도 부모 id로 가격이 매겨지므로 오버레이의 target과 judge가 해석되는 upstream을 더합니다. 그 밖의 upstream에 있는 그 id의 행은 경고합니다. `server.default_provider`를 가리키는 행은 경고하지 않습니다. 라우팅이 어떤 route나 prefix도 잡지 않은 모델을 모두 그 provider로 보내기 때문입니다. 인바운드 Codex 엔드포인트의 provider를 가리키는 행, 그리고 `[[server.codex_endpoint.routes]]` 항목의 provider를 가리키면서 그 route의 모델 또는 upstream 모델을 지정한 행도 경고하지 않습니다. 내장 요금표에는 GPT/Codex 가격이 없으므로, override 행을 추가하기 전까지 Codex 엔드포인트의 모델은 알 수 없는 모델 요율로 청구됩니다.
+범위를 벗어난 multiplier, 누락되었거나 범위를 벗어난 rate, 비어 있는 `upstream`, 구성된 upstream도 `[decision_models]` 항목도 가리키지 않는 `upstream`, 한 upstream에서 같은 모델을 가리키는 두 행은 모두 부팅 시 검증에 실패합니다. 두 행은 문자열이 같을 때가 아니라 같은 모델을 가리킬 때 충돌합니다. `claude-sonnet-4-6`과 `claude-sonnet-4-6-20260217`은 하나의 모델입니다. 내장 모델도 아니고, **해당 행의 `upstream`에서** 어떤 `[[models]]`·`[[routes]]`·`[[route_prefixes]]` 항목으로도 요청할 수 없는 `model`은 오류 대신 경고를 기록합니다. 이 검사는 upstream 단위이며 prefix 라우트도 포함하고, prefix는 라우팅과 달리 대소문자를 구분하지 않고 비교합니다(단, 라우팅은 첫 번째 일치를 사용하므로 다른 곳으로 라우팅하는 앞선 prefix가 대소문자까지 동일한 접두사로 포함하는 prefix는 가려져 포함되지 않습니다). 행은 요청 모델과 대소문자 구분 없이 매칭되므로, 그 모델의 어떤 철자든 해당 upstream으로 라우팅되면 행은 도달 가능하며, 철자를 고르는 쪽은 클라이언트이기 때문입니다. 다른 upstream의 `upstream_model`로만 매핑된 모델은 여전히 경고 대상이고, 해당 행의 upstream에 있는 `[[route_prefixes]]` 항목이 서빙하는 모델은 경고하지 않습니다. `[models.router]` id는 그 라우터의 target과 judge가 해석되는 upstream에서 요청할 수 있고(judge 호출도 라우터 id로 가격이 매겨집니다) `noop` 라우터는 스스로 upstream을 호출하지 않습니다. 같은 항목의 `[models.subagents]` 오버레이는 그 호출도 부모 id로 가격이 매겨지므로 오버레이의 target과 judge가 해석되는 upstream을 더합니다. 그 밖의 upstream에 있는 그 id의 행은 경고합니다. `server.default_provider`를 가리키는 행은 경고하지 않습니다. 라우팅이 어떤 route나 prefix도 잡지 않은 모델을 모두 그 provider로 보내기 때문입니다. 인바운드 Codex 엔드포인트의 provider를 가리키는 행, 그리고 `[[server.codex_endpoint.routes]]` 항목의 provider를 가리키면서 그 route의 모델 또는 upstream 모델을 지정한 행도 경고하지 않습니다. 내장 요금표에는 GPT/Codex 가격이 없으므로, override 행을 추가하기 전까지 Codex 엔드포인트의 모델은 알 수 없는 모델 요율로 청구됩니다.
 
 모델 id는 매칭 전에 정규화됩니다. Claude Code의 `[1m]` 컨텍스트 윈도 힌트, Bedrock 리전 접두사와 `anthropic.` 네임스페이스, Bedrock `-v<major>:<minor>` 버전 접미사, 날짜 스냅샷 접미사(`-20260217`, `@20251101`), 그리고 OpenRouter·Vercel AI Gateway 형식이 대상입니다. 후자는 `anthropic/` 네임스페이스를 제거하고 점으로 쓴 버전을 하이픈으로 바꾸므로 `anthropic/claude-opus-4.8`은 `claude-opus-4-8`로 가격이 매겨집니다. `~anthropic/claude-sonnet-latest` 같은 부동 별칭은 버전을 지정하지 않으므로 가격을 매길 수 없는 상태로 남습니다.
 
 rate는 upstream 단위로 가장 구체적인 것부터 매칭됩니다. upstream 모델 id와 일치하는 override, 다음으로 클라이언트 모델 id와 일치하는 override, 다음으로 같은 내장 모델을 다른 id(날짜 스냅샷, Bedrock id)로 가리키는 override, 다음으로 upstream 모델의 내장 정가(클라이언트 모델의 정가는 쓰지 않으므로, 내장 클라이언트 id를 Anthropic이 아닌 upstream 모델로 재매핑해도 Anthropic 요금으로 과금되지 않음), 그다음은 없음 — 가격을 매길 수 없는 요청입니다. 서버 측 웹 검색은 토큰이 아니라 요청 단위(`$0.01`)로 과금되므로 multiplier만 적용됩니다. 모든 금액은 USD **추정치**로, 보고된 토큰 수를 공개 정가에 대입해 계산하므로 실제 청구서와 센트 단위까지 일치하지는 않습니다.
+
+#### 결정 호출에 가격 매기기
+
+[결정 모델](#decision_modelsname-선택)은 자기 이름으로 가격이 매겨집니다. `upstream`에 그 이름을,
+`model`에 항목의 `model`을 적습니다(라우터 id도 매칭됩니다).
+
+```toml
+[[server.spend.pricing.overrides]]
+upstream = "decide"
+model = "inception/mercury-decide:free"
+input = 0.10
+output = 0.40
+cache_read = 0.10
+cache_write = 0.10
+```
+
+행이 없으면 `model`이 내장 정가표에 있는 경우 그 정가로, 그렇지 않으면 위의 알 수 없는 모델
+요율로 청구됩니다. `usage`를 보고하지 않는 응답은 크기로 추정해 청구하는데, 대개 실제보다
+적게 청구됩니다. 비용은 판정 대상 턴의 호출자에게 청구되며, passthrough 라우트가 그 턴을
+처리해도 마찬가지입니다. `2xx` 응답만 청구합니다. 어떤 라우터도 그 모델에 묻지 않거나
+`model`이 두 id 중 어느 것과도 맞지 않으면, 결정 모델의 행은 경고를 남깁니다.
 
 ### `[server.spend.enforcement]` (선택)
 
@@ -827,13 +848,17 @@ base_threshold = 0.5
 | :-- | :-- | :-- |
 | `type` | ✅ 필수 | `llm_classifier` |
 | `mode` | ✅ 필수 | `capability` |
-| `classifier_target` | ✅ 필수 | 판정 모델의 공개 model id. 물어보기만 하고 제공하지 않습니다 |
+| `classifier_target` | ✅ 필수 | 판정 모델의 공개 model id 또는 [결정 모델](#decision_modelsname-선택) 이름. 물어보기만 하고 제공하지 않습니다 |
 | `strong_target` | ✅ 필수 | 판정 모델이 자신 없어 하는 작업이 갈 model id |
 | `weak_target` | ✅ 필수 | 판정 모델이 풀 수 있다고 본 작업이 갈 model id |
-| `base_threshold` | ✅ 필수 | 그래도 `weak_target`으로 보내는 해결 확률의 하한. `(0.0, 1.0]` 범위 |
+| `base_threshold` | ✅ 채팅 모델 판정 모델이면 필수 | 그래도 `weak_target`으로 보내는 해결 확률의 하한. `(0.0, 1.0]` 범위. 결정 모델 판정 모델과 함께 쓰면 거부합니다 |
 | `threshold_step` | `0.0` | 유한하고 0 이상. 불확실한 판정에는 한 번, 지원되지 않는 판정에는 두 번, 매칭되지 않은 판정에는 `unmatched_steps`번(기본값 한 번) 더해집니다. `base_threshold + 2 × threshold_step`이 `1.0` 이하여야 합니다 |
 | `unmatched_steps` | `1` | 매칭되지 않은 판정에 `threshold_step`을 더하는 횟수. `0`, `1`, `2` 중 하나. `threshold_step`이 `0`이면 효과가 없습니다 |
 | `prompt` | 패키지 프롬프트 | 패키지 capability 프롬프트를 대체합니다. 스키마는 구조화 출력 설정으로 따로 보내므로 프롬프트에 `{{RESPONSE_SCHEMA}}`가 들어가면 안 되고, 공백만으로 이루어져도 안 됩니다 |
+| `decision` | — | 결정 모델 판정 모델 전용 [`decision` 테이블](#decision-테이블) |
+
+[결정 모델](#decision_modelsname-선택) 판정 모델에서는 `base_threshold`, `threshold_step`,
+`unmatched_steps`, `prompt`, `max_output_tokens`를 거부합니다.
 
 **`mode = "custom"`** — 프롬프트와 JSON 스키마를 직접 주고, JSON Pointer가 판정에서
 **모델 그룹 이름**을 집어냅니다. 그 그룹의 첫 모델이 턴을 처리합니다. `any`와 `judge`는
@@ -874,7 +899,7 @@ policy = { type = "target_selector", selector = "/target" }
 | :-- | :-- | :-- |
 | `classify_trigger` | `every_request` | 판정 모델을 언제 부를지. `every_request`는 도구 연속 턴까지 포함해 모든 턴을 판정합니다. `user_turn`은 새 사람 턴마다 판정하고 그 사이의 도구 호출 동안 그 타깃을 유지합니다. `new_session`은 한 번만 판정하고 세션 내내 그 타깃을 다시 씁니다 |
 | `message_hash_fallback` | `false` | 세션 id를 보내지 않는 클라이언트를 위해 첫 사용자 메시지로 유지 키를 잡습니다. `classify_trigger = "new_session"`이 필요하며, 다른 트리거에서 켜면 시작 오류입니다 |
-| `recent_turn_window` | 설정 없음 | 설정하면 판정 모델이 추가로 보는 최근 턴 수. 최소 `1` |
+| `recent_turn_window` | 설정 없음 | 설정하면 판정 모델이 추가로 보는 최근 턴 수. 최소 `1`. 결정 모델 판정 모델에는 항상 창이 있으며, 설정하지 않으면 `10`입니다 |
 | `judge_max_images` | 설정 없음(한도 없음) | 최신 사용자 메시지의 이미지 가운데 판정 모델이 볼 수 있는 개수. `0`이면 텍스트와 이미지별 자리 표시자를 보냅니다. 양수 한도는 이미지를 잘라 내지 않습니다. 판정할 턴이 한도를 넘으면 판정 호출 없이 기본 타깃으로 가고 결과는 `input_rejected`입니다. classifier 형태의 [`[models.subagents]`](#modelssubagents-선택)에서도 쓸 수 있고, `escalation`과 `composite`에서는 쓸 수 없습니다. [판정 모델이 보는 이미지](/ko/guides/llm-classifier/#판정-모델이-보는-이미지) 참고 |
 | `max_output_tokens` | `4096` | 판정 응답의 완성 토큰 상한. 최소 `1` |
 
@@ -885,8 +910,9 @@ policy = { type = "target_selector", selector = "/target" }
 않습니다. 유지 상태와 예산, 프로브가 어떻게 동작하는지는
 [LLM 분류기 가이드](/ko/guides/llm-classifier/#판정-모델이-도는-시점)에 있습니다.
 
-타깃과 판정 모델은 모두 스테이지 라우터와 같은 한 홉 규칙을 지키는 평범한 공개 model
-id이고, 판정 모델은 **passthrough** 라우트로 해석되면 안 됩니다.
+[결정 모델](#decision_modelsname-선택)을 제외한 모든 타깃과 판정 모델은 스테이지 라우터와 같은
+한 홉 규칙을 지키는 평범한 공개 model id이고, 채팅 모델 판정 모델은 **passthrough** 라우트로
+해석되면 안 됩니다.
 [위](#modelsrouterclassifier-선택)에서 말한 이유 그대로입니다.
 
 #### `mode = "escalation"`
@@ -982,10 +1008,11 @@ confidence_threshold = 0.5
 | 키 | 기본값 | 의미 |
 | :-- | :-- | :-- |
 | `type` | ✅ 필수 | `composite` |
-| `classifier.target` | ✅ 필수 | 티어 판정 모델의 공개 model id. 물어보기만 하고 제공하지 않습니다 |
-| `classifier.base_threshold` | ✅ 필수 | 그래도 효율 티어로 보내는 `p_solve` 하한. `(0.0, 1.0]` 범위 |
+| `classifier.target` | ✅ 필수 | 티어 판정 모델의 공개 model id 또는 [결정 모델](#decision_modelsname-선택) 이름. 물어보기만 하고 제공하지 않습니다 |
+| `classifier.base_threshold` | ✅ 채팅 모델 판정 모델이면 필수 | 그래도 효율 티어로 보내는 `p_solve` 하한. `(0.0, 1.0]` 범위. 결정 모델 판정 모델과 함께 쓰면 거부합니다 |
 | `classifier.classify_trigger` | ✅ 필수 | `user_turn`은 사람이 말할 때마다 티어를 다시 고르고, `new_session`은 한 번 골라 유지합니다. `every_request`는 여기서 **거부됩니다** — 도구 단계마다 판정을 부르는 비용이야말로 이 타입이 피하려는 것이기 때문입니다 |
 | `classifier.message_hash_fallback` | `false` | 세션 id를 보내지 않는 클라이언트를 위해 첫 사용자 메시지를 해시해 티어를 유지합니다 |
+| `classifier.decision` | — | 결정 모델 판정 모델 전용 [`decision` 테이블](#decision-테이블) |
 | `stage.capable_target` | ✅ 필수 | 강한 티어 |
 | `stage.efficient_target` | ✅ 필수 | 효율 티어 |
 | `stage.confidence_threshold` | ✅ 필수 | 결정적인 신호에 필요한 보강 정도. `(0.0, 1.0]` 범위 |
@@ -1378,6 +1405,68 @@ policy = { type = "target_selector", selector = "/target" }
 
 여섯 개 [호출당 한도](#호출당-한도)는 호출을 만드는 주체인 이 테이블에 놓습니다. 판정
 모델은 다른 곳과 같은 규칙을 지킵니다 — 한 홉, 그리고 passthrough 라우트 금지입니다.
+
+## `[decision_models.<name>]` (선택)
+
+**결정 모델**은 라우터의 질문에, 정해진 선택지마다 확률을 매겨 답합니다. 판정만 하며, 턴에
+답하지 않고 `/v1/models`에도 나오지 않습니다. [`composite`](#type--composite) 라우터의 판정
+모델과 [`mode = "capability"`인 `llm_classifier`](#type--llm_classifier)의 판정 모델만 이 이름을
+쓸 수 있습니다. 다른 곳에 쓰면 설정 로드가 실패합니다. 어떻게 라우팅하고 무엇을 받는지는
+[LLM 분류기 가이드](/ko/guides/llm-classifier/#결정-모델을-판정-모델로-쓰기)에서
+설명합니다.
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+```
+
+| 키 | 필수 | 의미 |
+| :-- | :-- | :-- |
+| `endpoint` | ✅ | 서비스의 결정 라우트 전체 URL. `https`, 또는 루프백 호스트의 `http`이며 userinfo가 없어야 합니다 |
+| `api_key_env` | ✅ | 서비스 키를 담은 환경 변수. 호출할 때마다 읽어 `Authorization: Bearer`로 보냅니다. 이름에 `=`가 들어가면 안 됩니다 |
+| `model` | ✅ | 서비스에 보내는 모델 이름 |
+
+판정 모델 키에는 `<name>`을 `[1m]` 힌트를 붙이거나 붙이지 않고 적습니다. 이름 자체는 비어 있거나
+`[1m]`으로 끝나면 안 되고, provider 이름, `[[models]]` id, `[[routes]]` model과 같으면 안 됩니다.
+서비스는 System One 형식을 사용해야 합니다. 루프백 `http` 엔드포인트 호출은 호스트 프록시를
+거치지 않으며, 어떤 호출도 리다이렉트를 따라가지 않습니다.
+
+[입장 심사](/ko/guides/routing/#판정-호출)에서 결정 모델은 게이트웨이 자격 증명을 쓰는 판정 모델로
+칩니다.
+
+### `decision` 테이블
+
+`capability` 분류기에서는 `[models.router.decision]`, 컴포지트 라우터에서는
+`[models.router.classifier.decision]`입니다. 생략할 수 있습니다. 채팅 모델 판정 모델 옆에 두면
+비어 있어도 설정 로드가 실패합니다.
+
+| 키 | 기본값 | 의미 |
+| :-- | :-- | :-- |
+| `cutoff` | `capability`는 `0.6`, `composite`는 `0.92` | `0`부터 `1`까지. 비교 대상 확률이 이 값을 초과하면 턴은 capable입니다 |
+| `instructions` | 패키지 지침 | 기본 지침을 대체합니다 |
+| `choices` | `capable`과 `efficient` | `{ id, description }` 배열. 비어 있으면 안 되고 id가 중복되면 안 됩니다 |
+| `apply_cutoff_to` | `capable` | 확률을 `cutoff`와 비교할 선택지. 선택지에 있는 이름이어야 합니다 |
+
+기본 질문은 작업을 강한 모델로 시작할지 효율 모델로 시작할지 묻습니다. 작업 전체의 성공률을
+먼저, 총비용 절감을 그다음으로 둡니다. `capable` id가 없는 `choices`를 직접 쓰려면
+`apply_cutoff_to`가 필요합니다.
+
+```toml
+# 컴포지트 라우터에서는 [models.router.classifier.decision]을 씁니다.
+[models.router.decision]
+cutoff = 0.7
+instructions = "Pick the kind of model this task needs."
+apply_cutoff_to = "hard"
+choices = [
+  { id = "hard", description = "The task needs the more capable model." },
+  { id = "routine", description = "The efficient model can complete the task." },
+]
+```
+
+[호출당 한도](#호출당-한도) 가운데 `judge_timeout_ms`, `judge_max_response_bytes`,
+`max_judge_calls`가 결정 호출에 적용됩니다.
 
 ## `[store]` (선택)
 

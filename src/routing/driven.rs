@@ -39,6 +39,7 @@
 //! | `fail_open` | `util/llm_judge.rs` (`report_fail_open`), `llm_class.rs` (`capability_evidence`, invalid verdict) | [`RouteSource::DrivenFailOpen`] | [`RouteSource::DrivenFailOpen`] |
 //! | `fall_open` | `llm_class.rs` (`DefaultCategoryClassifier`), libsy's stage `FallOpen` | [`RouteSource::DrivenFailOpen`] | `Stage(tier, Scorer(FallOpen))` |
 //! | `llm-classifier` | `llm_class.rs` (`capability_evidence`, valid verdict), libsy's stage `SourceStamp` | [`RouteSource::Driven`] | `Stage(tier, Scorer(LlmClassifier))` |
+//! | `decision_classifier` | `llm_class/decision.rs`, a decision model's verdict | [`RouteSource::Driven`] | `Stage(tier, Scorer(LlmClassifier))` |
 //! | `override` / `dimensions` / `ambiguous` / `capable_hold` / `efficient_hold` / `pool_hold` | `util/stage.rs` | [`RouteSource::Driven`] | `Stage(tier, Scorer(…))` |
 //! | absent, or anything else | — | [`RouteSource::Driven`] | [`RouteSource::Driven`] |
 //!
@@ -83,6 +84,7 @@ use switchyard_libsy::{Algorithm, RuntimeModels};
 
 use crate::config::{CallBounds, Config, ConfigError};
 use crate::routing::context::RouterContext;
+use crate::routing::serve::decision::DecisionService;
 
 pub(crate) use build::{check_buildable, check_subagents_buildable};
 pub(crate) use drive::drive;
@@ -113,6 +115,9 @@ pub(crate) struct DrivenEntry {
     /// operator wrote, or `"subagents"` for an overlay.
     algorithm_label: &'static str,
     budget: JudgeBudget,
+    /// The service behind a decision model judge, and `None` when the judge is
+    /// a chat model.
+    decision: Option<DecisionService>,
     /// `(capable_target, efficient_target)` for a composite entry, and `None`
     /// for every other form. Both the tier a selected id maps to and the
     /// evidence reading above key off this.
@@ -188,12 +193,19 @@ impl DrivenRouters {
         let mut overlays = HashMap::new();
         for model in &config.models {
             if let Some(router) = model.router.as_ref() {
-                if let Some(entry) = build::router_entry(router).map_err(|message| {
-                    ConfigError::DrivenRouterBuild {
+                let judge = config.decision_judge(router);
+                let entry = build::router_entry(router, judge.is_some())
+                    .and_then(|entry| {
+                        let decision = judge
+                            .map(|(name, decision)| DecisionService::new(name, decision))
+                            .transpose()?;
+                        Ok(entry.map(|entry| DrivenEntry { decision, ..entry }))
+                    })
+                    .map_err(|message| ConfigError::DrivenRouterBuild {
                         model: model.id.clone(),
                         message,
-                    }
-                })? {
+                    })?;
+                if let Some(entry) = entry {
                     routers.insert(model.id.clone(), entry);
                 }
             }

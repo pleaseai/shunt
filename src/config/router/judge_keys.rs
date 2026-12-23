@@ -7,6 +7,8 @@
 use serde::de::Error;
 use serde::{Deserialize, Deserializer};
 
+use crate::config::{DecisionChoiceSetting, DecisionSettings};
+
 pub(crate) fn judge_max_images<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
 where
     D: Deserializer<'de>,
@@ -19,6 +21,67 @@ where
     D: Deserializer<'de>,
 {
     named("unmatched_steps", deserializer)
+}
+
+pub(crate) fn router_decision<'de, D>(deserializer: D) -> Result<Option<DecisionSettings>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    decision_table("router.decision", deserializer)
+}
+
+pub(crate) fn classifier_decision<'de, D>(
+    deserializer: D,
+) -> Result<Option<DecisionSettings>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    decision_table("router.classifier.decision", deserializer)
+}
+
+/// Prefixes a `decision` table's errors with its full path, joining it to the
+/// key when one of the deserializers below already named it.
+fn decision_table<'de, D>(path: &str, deserializer: D) -> Result<Option<DecisionSettings>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Option::deserialize(deserializer).map_err(|error| {
+        let message = error.to_string();
+        match message.strip_prefix("invalid `") {
+            Some(rest) => D::Error::custom(format_args!("invalid `{path}.{rest}")),
+            None => D::Error::custom(format_args!("invalid `{path}`: {message}")),
+        }
+    })
+}
+
+pub(crate) fn cutoff<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    named("cutoff", deserializer)
+}
+
+pub(crate) fn instructions<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    named("instructions", deserializer)
+}
+
+pub(crate) fn apply_cutoff_to<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    named("apply_cutoff_to", deserializer)
+}
+
+pub(crate) fn choices<'de, D>(
+    deserializer: D,
+) -> Result<Option<Vec<DecisionChoiceSetting>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    named("choices", deserializer)
 }
 
 fn named<'de, T, D>(key: &str, deserializer: D) -> Result<Option<T>, D::Error>

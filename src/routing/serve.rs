@@ -20,12 +20,15 @@
 //!   would never fail open. Dropping that future is also what cancels the
 //!   upstream request, which is why it is awaited in place and never spawned.
 //!
-//! Everything else is deliberately the same as client traffic: the same
-//! `[[upstreams]]` failover chain, the same adapters, the same account pools,
-//! and the same `shunt.requests` / `shunt.latency` series — separated only by
-//! `caller = "router"`.
+//! Everything else about a chat-model call is deliberately the same as client
+//! traffic: the same `[[upstreams]]` failover chain, the same adapters, the
+//! same account pools, and the same `shunt.requests` / `shunt.latency` series,
+//! separated only by `caller = "router"`. A decision-service call
+//! ([`decision`]) is the exception, with no chain, adapter or pool, and not in
+//! those series.
 
 pub(crate) mod bounds;
+pub(crate) mod decision;
 pub(crate) mod gated;
 mod overflow;
 
@@ -62,9 +65,11 @@ pub(crate) enum JudgeFailure {
     /// The chain answered, or failed, with a non-success status — or its body
     /// stream broke part-way through a reply it had already begun, or the
     /// adapter marked the reply `UpstreamTruncated`, which is a failed upstream
-    /// rather than a malformed answer.
+    /// rather than a malformed answer. A decision service whose key is unset or
+    /// unusable counts here too, although no request is sent.
     UpstreamStatus,
-    /// The reply was not JSON, or was not a Messages response.
+    /// The reply was not JSON, or was not a Messages response. A decision
+    /// reply without a usable answer counts here too.
     InvalidReply,
     /// The neutral request could not be encoded, or the reply decoded.
     Translation,
@@ -137,7 +142,7 @@ pub(crate) fn model_call(call: Call) -> switchyard_libsy::Result<CallModel> {
     match call {
         Call::Model(call) => Ok(*call),
         Call::Decision(_) => Err(LibsyError::AlgorithmError {
-            message: "shunt serves no decision-service calls".to_string(),
+            message: "this call path serves no decision-service calls".to_string(),
         }),
     }
 }

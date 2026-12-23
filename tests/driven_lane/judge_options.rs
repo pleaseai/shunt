@@ -88,15 +88,15 @@ async fn last_body(server: &MockServer) -> String {
     String::from_utf8(last.body.clone()).expect("the body is UTF-8")
 }
 
-fn image(data: &str) -> Value {
+pub(crate) fn image(data: &str) -> Value {
     json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}})
 }
 
-const FIRST: &str = "Zmlyc3Q=";
-const SECOND: &str = "c2Vjb25k";
+pub(crate) const FIRST: &str = "Zmlyc3Q=";
+pub(crate) const SECOND: &str = "c2Vjb25k";
 
 /// A human turn carrying text and one image per entry of `images`.
-fn image_turn(images: &[&str]) -> Value {
+pub(crate) fn image_turn(images: &[&str]) -> Value {
     let mut content = vec![json!({"type": "text", "text": "match this screenshot"})];
     content.extend(images.iter().map(|data| image(data)));
     json!([{"role": "user", "content": content}])

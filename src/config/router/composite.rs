@@ -26,6 +26,7 @@ use super::bounds::{
 };
 use super::classifier::ClassifyTrigger;
 use super::stage::ToolSemanticsConfig;
+use crate::config::DecisionSettings;
 
 /// `[models.router]` with `type = "composite"`.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -60,9 +61,11 @@ pub struct CompositeRouterConfig {
 pub struct CompositeClassifierConfig {
     /// Public model id of the judge. Consulted, never served.
     pub target: String,
-    /// Lowest `p_solve` that sets the fall-open tier to efficient. Required,
-    /// following upstream.
-    pub base_threshold: f64,
+    /// Lowest `p_solve` that sets the fall-open tier to efficient. Required
+    /// for a chat-model judge, following upstream; a decision model judge does
+    /// not use it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_threshold: Option<f64>,
     /// Required here, unlike everywhere else the key appears: the whole point
     /// of this type is that the judge runs *less* often than the scorer, and
     /// upstream refuses `every_request` on it.
@@ -73,6 +76,14 @@ pub struct CompositeClassifierConfig {
     /// standalone classifier's affinity map.
     #[serde(default, skip_serializing_if = "is_false")]
     pub message_hash_fallback: bool,
+    /// `[models.router.classifier.decision]`, for a decision model judge only.
+    /// A table, so last.
+    #[serde(
+        default,
+        deserialize_with = "super::judge_keys::classifier_decision",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub decision: Option<DecisionSettings>,
 }
 
 /// `[models.router.stage]` on a composite entry.

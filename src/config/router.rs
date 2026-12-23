@@ -22,6 +22,8 @@ mod advisor;
 mod bounds;
 mod classifier;
 mod composite;
+#[cfg(test)]
+mod decision_tests;
 mod judge_keys;
 mod prefill;
 mod random;
@@ -43,7 +45,7 @@ pub use composite::{
 };
 pub use prefill::PrefillRouterConfig;
 
-pub(crate) use judge_keys::judge_max_images;
+pub(crate) use judge_keys::{apply_cutoff_to, choices, cutoff, instructions, judge_max_images};
 
 // Shared with `crate::config::subagents::classifier`, whose classifier form
 // carries the same six bounds keys, the same `policy`/`classify_trigger`

@@ -160,11 +160,17 @@ shapes make judge calls — a `stage_router`'s
 one), and the classifier form of [`[models.subagents]`](/guides/subagents/).
 Every other type makes none.
 
-A judge buys back accuracy — a real part of what the upstream
-classifier-assisted configurations measured — and pays for it in latency and in
-the judge target's own pool quota. These rules hold for every judge:
+The judge of a composite router or of a capability classifier can instead be a
+[decision model](/reference/configuration/#decision_modelsname-optional). It has no
+route: it runs on the key in the environment variable its `api_key_env` names, and uses no
+pool quota. For admission it counts as a judge that injects a gateway credential.
 
-- **It runs on its own route's credential, never the caller's.** The reserved
+A judge buys back accuracy — a real part of what the upstream
+classifier-assisted configurations measured — and pays for it in latency and, for
+a chat-model judge, in the judge target's own pool quota. These rules hold for
+every judge, except that the first one is for a chat-model judge:
+
+- **A chat-model judge runs on its own route's credential, never the caller's.** The reserved
   `x-shunt-*` slots and `cookie`, `authorization`, `x-api-key`, and
   `anthropic-beta` are all stripped before the call goes out. A judge target that
   resolves to a **passthrough** upstream is therefore a startup error: passthrough
