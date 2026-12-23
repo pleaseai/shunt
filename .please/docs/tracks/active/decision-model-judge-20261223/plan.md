@@ -1,0 +1,162 @@
+# Plan: Use a decision model as the routing judge
+
+> Track: decision-model-judge-20261223
+> Spec: [spec.md](./spec.md)
+
+## Overview
+
+- **Source**: /please:plan
+- **Track**: decision-model-judge-20261223
+- **Issue**: #943
+- **Created**: 2026-12-23
+- **Approach**: a new `[decision_models.<name>]` table that only judges can reference, an optional `decision` settings table on the two entries that accept it, and a separate serving path for libsy's `Call::Decision` that reuses the existing judge limits, labels, and spend recording
+- **Plan Depth**: standard
+- **Planned At**: 1221cab
+
+## Context
+
+### Problem
+
+libsy 0.5.0 already builds the question, applies the cutoff, and falls back on a failed call. shunt rejects the resulting `Call::Decision` in `model_call`. What is missing is the registration, the settings, and the System One client, which no published crate contains. The upstream client to match is `crates/libsy-llm-client/src/system_one.rs` in NVIDIA-NeMo/Switchyard at `v0.5.0`.
+
+Four facts shape the work:
+
+- An id that matches no route resolves to `server.default_provider`. A decision model must therefore be recognized before any judge id is resolved, or shunt would treat it as a chat model.
+- `base_threshold` is a required number and `threshold_step` and `max_output_tokens` carry defaults, so shunt cannot tell today whether an operator wrote them.
+- libsy reports a decision verdict under a label that shunt's evidence mapping does not know.
+- libsy's default cutoff is 0.6 on both routers. shunt has to set 0.92 on a composite router.
+
+### Non-Goals
+
+Considered and not built:
+
+- A `format` key: one format exists, and the key can be added later with today's format as its default.
+- A special error for a client that requests a decision model by name: it is handled as any unknown name, without calling the decision service.
+- An image limit for a composite router's judge: a service that rejects images causes the normal fallback. The documentation says so.
+- An input estimate for a reply without usage: the existing reply-size estimate applies and usually bills too little. The documentation says so.
+
+### STOP Conditions
+
+- The provider's reference or a real reply contradicts the System One format in the upstream client: stop before relying on the mock. A real call costs money and needs the user's consent.
+
+## Architecture Decision
+
+**Registration.** `[decision_models.<name>]` has three required keys: `endpoint`, `api_key_env`, and `model`. The endpoint is HTTPS, or HTTP on loopback, without credentials in the URL. The name may not equal a `[[models]]` id, a `[[routes]]` model, or a provider name. Rejected: a provider kind, which would make the model routable and touch every adapter match; a `[[models]]` field, which would list it to clients; and upstream's pair of client and target tables, which describes one thing twice.
+
+**Settings.** An optional `decision` table holds `cutoff`, `instructions`, `choices`, and `apply_cutoff_to`. It sits at `[models.router.decision]` on a capability classifier and at `[models.router.classifier.decision]` on a composite router, where upstream has it. The kind of the named judge decides which settings are legal, not the presence of the table. `base_threshold`, `threshold_step`, and `max_output_tokens` become optional in the type, so that a written value can be told from a default. `base_threshold` stays required for a chat-model judge, and the other two keep today's defaults there. `choices` is an array of `{ id, description }` tables, as it is upstream. Rejected: settings on the registration, because the two routers have different defaults.
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/alpha/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+
+# composite: [models.router.classifier] has target = "decide"
+[models.router.classifier.decision]
+cutoff = 0.92
+```
+
+**Admission.** A decision judge counts as a target that uses a gateway credential. An entry whose answering targets all pass the caller's credential through therefore still demands gateway authentication, and the caller has a spend account.
+
+**Serving.** The call uses its own HTTP client, which follows no redirects, and headers built from scratch. It reads its key directly from the named variable, because the shared key lookup can fall back to a stored Codex login. One deadline covers the request and the body. Failures use the existing judge outcome labels. Rejected: the shared HTTP client, which follows redirects.
+
+**Spend.** The call is billed through the existing recorder with the decision model's name as the upstream, so an operator prices it with a `[[server.spend.pricing.overrides]]` row. A model without a row is billed at the existing rate for unknown models.
+
+This extends ADR-0005, which says that targets are public model ids and that shunt's providers are its only client layer. The ADR gets a dated amendment.
+
+## Tasks
+
+- [ ] T001 Register a decision model that only a supported judge can name (file: src/config/decision_model.rs) [FR-1, FR-2, AC-017, AC-018, AC-021]
+  Validation: a configuration with a decision model as the judge of a composite router or a capability classifier, and no `base_threshold`, passes `shunt check`, while a chat-model judge without `base_threshold` still fails the load. Naming it as an answering target or as any other judge fails the load, as does an unsafe endpoint or a name already in use, and each error names the setting. The model is absent from `/v1/models`, a judge written with a `[1m]` suffix is still recognized, and the load logs no warning that the judge falls back to the default provider.
+  Method: `cargo test --all-features config::` plus the `/v1/models` integration test
+- [ ] T002 Accept decision settings and reject conflicting ones (file: src/config/router/validate.rs) (depends on T001) [FR-5, FR-9, NFR-1, AC-014, AC-015, AC-016]
+  Validation: AC-014, AC-015, and AC-016 each fail the load with an error that names the setting, and a configuration that uses only chat-model judges loads to the same values as before.
+  Method: `cargo test --all-features config::router`
+- [ ] T003 Route a capability classifier turn by the decision model's probability (file: src/routing/serve/decision.rs) (depends on T002) [FR-3, FR-4, FR-6, NFR-1, NFR-2, NFR-3, AC-001, AC-002, AC-003, AC-004, AC-007, AC-009, AC-010]
+  Validation: AC-001 to AC-004, AC-007, AC-009, and AC-010 hold against a mock service. The service receives only its own key, a redirect target receives nothing, and an unset key causes the fallback instead of using another stored credential. A turn or token count without gateway authentication makes no decision call. A chat-model judge receives the same request as before.
+  Method: `cargo test --all-features --test driven_lane`
+  STOP: the System One format in the upstream client differs from the provider's published reference.
+- [ ] T004 Hold decision calls to the entry's judge limits (file: src/routing/serve/decision.rs) (depends on T003) [FR-7, AC-008, AC-012]
+  Validation: AC-008 and AC-012 hold, including a service that sends headers and then stalls. A reply over `judge_max_response_bytes` causes the fallback, and each case appears in the judge metrics under its own outcome.
+  Method: `cargo test --all-features --test driven_lane`
+- [ ] T005 Set a composite router's fallback tier from the decision model (file: src/routing/driven/build.rs) (depends on T003) [FR-2, FR-3, FR-4, FR-6, AC-005, AC-006, AC-011]
+  Validation: AC-005, AC-006, and AC-011 hold, and a turn the decision model settled reports its tier and source the way a turn settled by a chat-model judge does. A reload that switches the judge between the two kinds takes effect on the next turn.
+  Method: `cargo test --all-features --test driven_lane`
+- [ ] T006 Charge decision calls to the caller at the configured price (file: src/config.rs) (depends on T003) [FR-8, AC-013]
+  Validation: AC-013 holds with a pricing override that names the decision model, that row loads without the unused-row warning, and a reply without usage is billed by the existing reply-size estimate.
+  Method: `cargo test --all-features` for the spend and pricing tests
+- [ ] T007 Document decision judges in every maintained language (file: site/src/content/docs/guides/llm-classifier.mdx) (depends on T004, T005, T006) [FR-10, AC-019, AC-020]
+  Validation: the classifier and composite guides, the configuration reference, `docs/routing-algorithms.md`, the root README, and the ADR-0005 amendment match the shipped keys, defaults, and limits, and AC-019 and AC-020 hold in English, Korean, Japanese, and Chinese. The TOML examples pass `shunt check`, and the site builds.
+  Method: site build, `shunt check` on the examples, and a comparison of the four language versions
+
+## Key Files
+
+### Create
+
+- `src/config/decision_model.rs`
+- `src/routing/serve/decision.rs`
+- `tests/driven_lane/decision_judge.rs`
+
+### Modify
+
+- `src/config.rs`
+- `src/config/router/classifier.rs`
+- `src/config/router/composite.rs`
+- `src/config/router/validate.rs`
+- `src/routing/envelope.rs`
+- `src/routing/driven/build.rs`
+- `src/routing/driven.rs`
+- `src/routing/driven/drive.rs`
+- `src/routing/serve.rs`
+- `benches/stage_router.rs`
+- `tests/driven_lane.rs`
+- `site/src/content/docs/guides/llm-classifier.mdx`
+- `site/src/content/docs/guides/composite.mdx`
+- `site/src/content/docs/reference/configuration.md`
+- the `ko`, `ja`, and `zh-cn` copies of the three site pages above, under `site/src/content/docs/<locale>/`
+- `README.md`, `README.ko.md`, `README.ja.md`, `README.zh-CN.md`
+- `docs/routing-algorithms.md`
+- `.please/docs/decisions/0005-routing-algorithm-extensions.md`
+
+### Reuse
+
+- `src/routing/serve/bounds.rs`
+- `src/stream_metrics/spend_tap.rs`
+- `tests/judge_harness/driven.rs`
+
+## Verification
+
+### Automated Tests
+
+- [ ] `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all-features --workspace` pass.
+- [ ] `cargo bench --no-run --features bench` compiles, because one benchmark builds the classifier settings directly.
+
+### Manual Testing
+
+- [ ] The built gateway, run against a local mock decision service, routes one JSON turn and one streaming turn by the reported probability.
+
+## Review Focus
+
+- A judge named with the `[1m]` suffix is the decision model, not the default provider: T001
+- A redirect reply does not carry the key or the conversation to another host: T003
+- An unset key variable never falls back to another stored credential: T003
+- An unauthenticated turn or token count on an entry with only passthrough targets makes no decision call: T003
+- A reload that switches the judge's kind takes effect: T005
+
+## Progress
+
+- [ ] T001 Register a decision model that only a supported judge can name
+- [ ] T002 Accept decision settings and reject conflicting ones
+- [ ] T003 Route a capability classifier turn by the decision model's probability
+- [ ] T004 Hold decision calls to the entry's judge limits
+- [ ] T005 Set a composite router's fallback tier from the decision model
+- [ ] T006 Charge decision calls to the caller at the configured price
+- [ ] T007 Document decision judges in every maintained language
+
+## Decision Log
+
+- Decision: Register decision models in their own `[decision_models.<name>]` table
+  Rationale: keeps them out of routing and the model list without a new provider kind
+  Date/Author: 2026-12-23 / Claude
+
+## Surprises & Discoveries
