@@ -59,20 +59,20 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Tasks
 
-- [ ] T001 Accept and validate the return policy (file: src/config/router/classifier.rs)
+- [ ] T001 Accept and validate the return policy (file: src/config/router/classifier.rs) [FR-1, FR-2, FR-3, AC-002, AC-003]
   Validation: a config with the table loads and round-trips through `shunt check`; a missing or zero `strong_min_calls` or `confirmations`, and a `strong_max_calls` below `strong_min_calls`, are refused with the key named; a config without the table serializes as before.
   Method: `cargo test --lib config::router`
-- [ ] T002 Serve judged strong turns and release the session (depends on T001) (file: src/routing/driven/gated.rs)
+- [ ] T002 Serve judged strong turns and release the session (depends on T001) (file: src/routing/driven/gated.rs) [FR-4, FR-5, FR-8, FR-9, NFR-1, NFR-2, AC-001, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-015, AC-016, AC-018, AC-022]
   Validation: over HTTP, a session escalates, streams live until `strong_min_calls`, then replays judged strong turns, returns to weak after the confirmed release or the hard limit, serves the cooldown without a judge call, and can escalate again; a cut strong turn yields only the weak answer and the next turn is strong; an upstream error on a held strong turn is relayed and names the strong target; each turn carries the label in the table above; streaming and non-streaming callers behave alike; without the table, no strong turn is held or judged.
   Method: `cargo test --test buffer_replay` and `cargo test --lib routing::driven`
-- [ ] T003 Keep the return working when the strong turn cannot be judged (depends on T002) (file: src/routing/driven/gated.rs)
+- [ ] T003 Keep the return working when the strong turn cannot be judged (depends on T002) (file: src/routing/driven/gated.rs) [FR-6, AC-010, AC-011, AC-019, AC-020, AC-021]
   Validation: a judge error, timeout, or unusable reply serves the completed strong turn, counts it, and restarts the release streak; with the allowance spent, a due strong turn reaches the upstream once, streams live, makes no judge call, and the hard limit still returns the session; when a concurrent turn takes the last judge call, the held strong turn is still served.
   Method: `cargo test --test buffer_replay`
   STOP: libsy does not advance its strong-turn counter for a placeholder response followed by an unparseable verdict
-- [ ] T004 Answer probes with the model the next turn starts on (depends on T002) (file: src/routing/driven/retention.rs)
+- [ ] T004 Answer probes with the model the next turn starts on (depends on T002) (file: src/routing/driven/retention.rs) [FR-7, AC-012, AC-013, AC-014]
   Validation: `count_tokens` names strong after an unreleased strong turn, a cut strong turn, and a failed judge call, and weak after a confirmed release and after the last strong turn the hard limit allows, including when the hard limit equals `strong_min_calls`; a delegated child's turn counts for the parent's session; an idle-expired record starts its count again; probes make no model call and change nothing.
   Method: `cargo test --test driven_lane` and `cargo test --lib routing::driven::retention`
-- [ ] T005 Document the policy and its costs (file: site/src/content/docs/guides/escalation.mdx)
+- [ ] T005 Document the policy and its costs (file: site/src/content/docs/guides/escalation.mdx) [FR-10, AC-017]
   Validation: the guide and configuration reference, in all four languages, `docs/routing-algorithms.md`, and a dated amendment in ADR-0005 cover the four keys, the label table, the loss of live streaming on judged turns, queued turns, the added judge instructions, the uncounted cut turn, the session id requirement, and the need to raise `max_judge_calls`; the site builds with no dead links.
   Method: `cd site && bun run build`, then compare the key and label lists across the four languages
 
@@ -120,7 +120,11 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Progress
 
-- [ ] Not started
+- [ ] T001
+- [ ] T002
+- [ ] T003
+- [ ] T004
+- [ ] T005
 
 ## Decision Log
 
