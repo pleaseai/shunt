@@ -63,6 +63,15 @@ impl Deployment {
         decision: &str,
         tweak: impl FnOnce(&mut Config),
     ) -> TestGateway {
+        start_gateway(self.classifier_config(key_env, decision, tweak)).await
+    }
+
+    pub(crate) fn classifier_config(
+        &self,
+        key_env: &str,
+        decision: &str,
+        tweak: impl FnOnce(&mut Config),
+    ) -> Config {
         let router = format!(
             r#"
 type = "llm_classifier"
@@ -75,7 +84,7 @@ judge_timeout_ms = 2000
 {decision}
 "#
         );
-        start_gateway(self.config(&router, &[], key_env, tweak)).await
+        self.config(&router, &[], key_env, tweak)
     }
 
     /// Any `[models.router]`, on these tiers and with `decide` registered.

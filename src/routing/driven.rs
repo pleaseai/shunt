@@ -196,7 +196,9 @@ impl DrivenRouters {
                 let judge = config.decision_judge(router);
                 let entry = build::router_entry(router, judge.is_some())
                     .and_then(|entry| {
-                        let decision = judge.map(DecisionService::new).transpose()?;
+                        let decision = judge
+                            .map(|(name, decision)| DecisionService::new(name, decision))
+                            .transpose()?;
                         Ok(entry.map(|entry| DrivenEntry { decision, ..entry }))
                     })
                     .map_err(|message| ConfigError::DrivenRouterBuild {

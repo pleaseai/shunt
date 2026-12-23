@@ -247,3 +247,71 @@ fn blank_and_suffixed_registrations_are_refused() {
         );
     }
 }
+
+/// The unused-row warnings of one pricing row, on a loaded config.
+fn unused_row_warnings(config: &Config, upstream: &str, model: &str) -> usize {
+    let mut config = config.clone();
+    config.server.spend = Some(crate::config::SpendConfig {
+        pricing: Some(crate::config::PricingConfig {
+            multiplier: 1.0,
+            overrides: vec![crate::config::PricingOverride {
+                upstream: upstream.to_string(),
+                model: model.to_string(),
+                input: 1.0,
+                output: 1.0,
+                cache_read: 1.0,
+                cache_write: 1.0,
+            }],
+        }),
+        ..Default::default()
+    });
+    let (checked, logs) = capture_logs(|| config.validate_pricing());
+    checked.expect("the row names a known upstream");
+    logs.matches("will never price anything").count()
+}
+
+#[test]
+fn a_pricing_row_may_name_the_decision_model_as_its_upstream() {
+    let registrations = [
+        registration("decide", ENDPOINT),
+        registration("spare", ENDPOINT),
+    ]
+    .concat();
+    for entry in [COMPOSITE, CAPABILITY] {
+        let config = load(entry, &registrations).expect("the config loads");
+        for (upstream, model, warnings) in [
+            ("decide", "vendor/decide", 0),
+            ("decide", "Vendor/Decide[1m]", 0),
+            // The router's own id prices its judge call, as for a chat judge.
+            ("decide", "claude-router", 0),
+            ("decide", "vendor/other", 1),
+            ("decide", "claude-opus-4-8", 1),
+            // Registered, but no router asks it.
+            ("spare", "vendor/decide", 1),
+        ] {
+            assert_eq!(
+                unused_row_warnings(&config, upstream, model),
+                warnings,
+                "{upstream} {model}"
+            );
+        }
+    }
+}
+
+/// A chat judge's id routes by prefix, a decision model's name does not.
+#[test]
+fn a_decision_judge_makes_no_other_upstreams_pricing_row_usable() {
+    let registrations = format!(
+        "{}[[route_prefixes]]\nprefix = \"decide\"\nprovider = \"codex\"\n",
+        registration("decide", ENDPOINT)
+    );
+    let chat = CAPABILITY.replace("\"decide\"", "\"decide-chat\"") + "base_threshold = 0.5\n";
+    for (entry, warnings) in [(CAPABILITY, 1), (chat.as_str(), 0)] {
+        let config = load(entry, &registrations).expect("the config loads");
+        assert_eq!(
+            unused_row_warnings(&config, "codex", "claude-router"),
+            warnings,
+            "{entry}"
+        );
+    }
+}

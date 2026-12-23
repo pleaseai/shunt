@@ -122,13 +122,17 @@ impl Config {
         self.decision_models.get(strip_context_window_hint(id))
     }
 
-    /// The decision model this router consults. Validation allows one only
-    /// where the router has a single judge.
-    pub(crate) fn decision_judge(&self, router: &RouterConfig) -> Option<&DecisionModelConfig> {
-        router
-            .judges()
-            .into_iter()
-            .find_map(|judge| self.decision_model(judge))
+    /// The decision model this router consults, by its registered name.
+    /// Validation allows one only where the router has a single judge.
+    pub(crate) fn decision_judge(
+        &self,
+        router: &RouterConfig,
+    ) -> Option<(&str, &DecisionModelConfig)> {
+        router.judges().into_iter().find_map(|judge| {
+            self.decision_models
+                .get_key_value(strip_context_window_hint(judge))
+                .map(|(name, decision)| (name.as_str(), decision))
+        })
     }
 
     pub(crate) fn has_decision_judge(&self, router: &RouterConfig) -> bool {

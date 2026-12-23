@@ -4359,7 +4359,7 @@ impl Config {
 
     /// `[server.spend.pricing]` shape checks. Runs after `normalize_upstreams`
     /// so `self.providers` holds the merged upstream map an override row's
-    /// `upstream` must name.
+    /// `upstream` must name, unless it names a `[decision_models]` entry.
     fn validate_pricing(&self) -> Result<(), ConfigError> {
         let Some(pricing) = self
             .server
@@ -4402,13 +4402,16 @@ impl Config {
             if row.upstream.trim().is_empty() {
                 return Err(ConfigError::EmptyPricingOverrideUpstream { index });
             }
-            if !self.providers.contains_key(&row.upstream) {
+            if !self.providers.contains_key(&row.upstream)
+                && !self.decision_models.contains_key(&row.upstream)
+            {
                 return Err(ConfigError::UnknownPricingOverrideUpstream {
                     index,
                     upstream: row.upstream.clone(),
                     available: self
                         .providers
                         .keys()
+                        .chain(self.decision_models.keys())
                         .cloned()
                         .collect::<Vec<_>>()
                         .join(", "),
@@ -4463,6 +4466,9 @@ impl Config {
     /// single route, so every model string is requestable on that one upstream
     /// and a row naming it is never warned about.
     ///
+    /// A `[decision_models]` name is its own upstream, outside that resolution
+    /// ([`Self::decision_pricing_is_reachable`]).
+    ///
     /// Every comparison here is case-insensitive, including the prefix one,
     /// even though routing compares case-sensitively throughout. The two are
     /// composed: `PriceTable::resolve` matches a row against the request model
@@ -4482,6 +4488,9 @@ impl Config {
         // arm below wave it through.
         if model.is_empty() {
             return false;
+        }
+        if let Some(decision) = self.decision_models.get(&row.upstream) {
+            return self.decision_pricing_is_reachable(&row.upstream, decision, model);
         }
         if crate::gateway::spend::pricing::canonical_builtin_id(model).is_some() {
             return true;
@@ -4531,10 +4540,13 @@ impl Config {
                 }) || match (&entry.router, &entry.upstream_model) {
                     // A router re-resolves each id it calls through the chain
                     // under its own id, one hop deep like an overlay target.
+                    // A decision judge is priced under its own name and never
+                    // resolved, so it makes no other upstream's row usable.
                     (Some(router), _) => router.priced_call_ids().into_iter().any(|target| {
-                        crate::routing::resolve_model_chain(self, target)
-                            .iter()
-                            .any(|route| route.provider == row.upstream)
+                        self.decision_model(target).is_none()
+                            && crate::routing::resolve_model_chain(self, target)
+                                .iter()
+                                .any(|route| route.provider == row.upstream)
                     }),
                     // An `upstream_model` map routes to the providers it names
                     // and nowhere else.
@@ -4583,6 +4595,30 @@ impl Config {
                         .get(..route.prefix.len())
                         .is_some_and(|head| head.eq_ignore_ascii_case(&route.prefix))
             })
+    }
+
+    /// Whether a router asks the decision model `name`, and `model` is one of
+    /// the two ids that call is priced by: the model name sent to the service,
+    /// or the router's own id.
+    fn decision_pricing_is_reachable(
+        &self,
+        name: &str,
+        decision: &DecisionModelConfig,
+        model: &str,
+    ) -> bool {
+        let canonical = crate::gateway::spend::pricing::canonical_builtin_id;
+        let prices = |id: &str| {
+            crate::routing::strip_context_window_hint(id.trim()).eq_ignore_ascii_case(model)
+                || canonical(model).is_some_and(|row| canonical(id) == Some(row))
+        };
+        self.models.iter().any(|entry| {
+            let judge = entry
+                .router
+                .as_ref()
+                .and_then(|router| self.decision_judge(router));
+            judge.is_some_and(|(judge, _)| judge == name)
+                && (prices(&decision.model) || prices(&entry.id))
+        })
     }
 
     pub fn validate(mut self) -> Result<Self, ConfigError> {

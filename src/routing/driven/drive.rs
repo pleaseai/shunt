@@ -159,7 +159,15 @@ pub(crate) async fn drive(
                     let call = match call {
                         Call::Decision(call) => {
                             let service = entry.decision.as_ref();
-                            return decision_call(service, *call, bounds, notes.failure()).await;
+                            return decision_call(
+                                state,
+                                admitted,
+                                service,
+                                *call,
+                                bounds,
+                                notes.failure(),
+                            )
+                            .await;
                         }
                         call => model_call(call)?,
                     };

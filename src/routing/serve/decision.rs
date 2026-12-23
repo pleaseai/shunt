@@ -22,20 +22,25 @@ use switchyard_protocol::{
     ModelId, Probability, ProviderConfidence, Usage,
 };
 
-use super::{bounds, client_call, JudgeFailure};
+use super::{bounds, client_call, AdmittedContext, JudgeFailure};
 use crate::config::{CallBounds, DecisionModelConfig};
+use crate::proxy::spend_gate::ServedTarget;
+use crate::server::AppState;
+use crate::stream_metrics::SpendTap;
 
 type Failed = (JudgeFailure, LlmClientError);
 
 /// The decision model one driven entry consults, rebuilt with the entry on a
 /// config reload.
 pub(crate) struct DecisionService {
+    /// The registered name, which a pricing row names as its upstream.
+    name: String,
     config: DecisionModelConfig,
     client: reqwest::Client,
 }
 
 impl DecisionService {
-    pub(crate) fn new(config: &DecisionModelConfig) -> Result<Self, String> {
+    pub(crate) fn new(name: &str, config: &DecisionModelConfig) -> Result<Self, String> {
         let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
         // `http` is accepted on loopback only. A host proxy would carry the
         // call off the machine in clear text, key included.
@@ -44,6 +49,7 @@ impl DecisionService {
         }
         let client = client.build().map_err(|error| error.to_string())?;
         Ok(Self {
+            name: name.to_string(),
             config: config.clone(),
             client,
         })
@@ -77,10 +83,23 @@ impl DecisionService {
         Ok((headers, key))
     }
 
+    /// Where a call for `admitted` is billed: the caller whose turn it judges.
+    fn spend(&self, state: &AppState, admitted: &AdmittedContext<'_>) -> Option<SpendTap> {
+        let tap = SpendTap::for_request(state, admitted.spend_principal())?;
+        tap.set_target(&ServedTarget {
+            provider: self.name.clone(),
+            model: admitted.router_id().to_string(),
+            upstream_model: self.config.model.clone(),
+            meters: true,
+        });
+        Some(tap)
+    }
+
     async fn ask(
         &self,
         request: &DecisionRequest,
         bounds: CallBounds,
+        spend: Option<&SpendTap>,
     ) -> Result<DecisionResponse, Failed> {
         let body = encode(&self.config.model, request).map_err(|message| {
             (
@@ -114,8 +133,11 @@ impl DecisionService {
                 ),
                 bounds::CollectError::Transport(source) => transport(source),
             })?;
-            // `status` and `bytes` are what spend recording needs, whatever
-            // the status is.
+            // Before the reply is read: an answer that proves unusable still
+            // cost what it reports.
+            if let Some(tap) = spend {
+                tap.bill_json(status, &bytes);
+            }
             if !status.is_success() {
                 return Err((
                     JudgeFailure::UpstreamStatus,
@@ -144,6 +166,8 @@ impl DecisionService {
 /// Serve one `Step::CallDecision`, always answering it: with the service's
 /// reply, or with the typed failure the algorithm falls back on.
 pub(crate) async fn decision_call(
+    state: &AppState,
+    admitted: &AdmittedContext<'_>,
     service: Option<&DecisionService>,
     call: CallDecision,
     bounds: CallBounds,
@@ -153,8 +177,9 @@ pub(crate) async fn decision_call(
         // An entry is built with its service, so this is defensive.
         return call.respond(ready(Err(LibsyError::NoTargets))).await;
     };
+    let spend = service.spend(state, admitted);
     let result = service
-        .ask(&call.request, bounds)
+        .ask(&call.request, bounds, spend.as_ref())
         .await
         .map_err(|(kind, error)| client_call(&call.model, failure, kind, error));
     call.respond(ready(result)).await

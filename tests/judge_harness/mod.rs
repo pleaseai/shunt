@@ -210,19 +210,20 @@ pub(crate) fn driven_config_with(
 }
 
 pub(crate) async fn start_gateway(config: Config) -> TestGateway {
-    start_reloadable_gateway(config).await.0
+    start_gateway_with_state(config).await.0
 }
 
-/// [`start_gateway`], with the state `shunt::reload::reload` swaps.
-pub(crate) async fn start_reloadable_gateway(
+/// [`start_gateway`], with the state `shunt::reload::reload` swaps and the one
+/// that holds the spend meter.
+pub(crate) async fn start_gateway_with_state(
     mut config: Config,
-) -> (TestGateway, shunt::reload::SharedState) {
+) -> (TestGateway, shunt::reload::SharedState, server::AppState) {
     config.server.bind = "127.0.0.1:0".to_string();
     let listener = TcpListener::bind(config.server.bind_addr().unwrap())
         .await
         .unwrap();
     let addr: SocketAddr = listener.local_addr().unwrap();
-    let (app, shared, _) = server::build_router(config).unwrap();
+    let (app, shared, state) = server::build_router(config).unwrap();
     let task = tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();
     });
@@ -230,7 +231,7 @@ pub(crate) async fn start_reloadable_gateway(
         base_url: format!("http://{addr}"),
         task,
     };
-    (gateway, shared)
+    (gateway, shared, state)
 }
 
 /// One failed investigative turn: a single saturated signal scores

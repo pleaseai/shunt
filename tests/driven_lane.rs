@@ -48,6 +48,8 @@ mod decision_fallback;
 mod decision_judge;
 #[path = "driven_lane/decision_limits.rs"]
 mod decision_limits;
+#[path = "driven_lane/decision_spend.rs"]
+mod decision_spend;
 #[path = "driven_lane/holds.rs"]
 mod holds;
 #[path = "driven_lane/judge_options.rs"]

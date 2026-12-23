@@ -11,7 +11,7 @@ use crate::common::log_capture::set_default_buffered;
 use crate::decision_judge::{answer, choice, Deployment, KEY, KEY_ENV};
 use crate::judge_harness::driven::{captured_capability_reply, judge_reply_mock, Judge};
 use crate::judge_harness::{
-    can_bind_loopback, decisive_messages, env, start_gateway, start_reloadable_gateway, TestGateway,
+    can_bind_loopback, decisive_messages, env, start_gateway, start_gateway_with_state, TestGateway,
 };
 use crate::{post, source, user_turn};
 
@@ -277,8 +277,8 @@ async fn a_reload_that_switches_the_kind_of_judge_applies_to_the_next_turn() {
         "shunt-decision-judge-reload-{}.toml",
         std::process::id()
     ));
-    let (gateway, shared) =
-        start_reloadable_gateway(deployment.config(&composite(CHAT), &judges, KEY_ENV, |_| {}))
+    let (gateway, shared, _) =
+        start_gateway_with_state(deployment.config(&composite(CHAT), &judges, KEY_ENV, |_| {}))
             .await;
     assert_eq!(route(&gateway, user_turn()).await.0, CAPABLE);
 
