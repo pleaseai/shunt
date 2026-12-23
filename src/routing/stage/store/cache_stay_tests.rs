@@ -24,11 +24,14 @@ use switchyard_libsy::DecisionSource;
 
 use super::tests::{capable, efficient, router, SESSION};
 use super::*;
+use crate::accounts::UpstreamSkips;
 use crate::config::{Config, PricingConfig, StageClassifierConfig};
 use crate::gateway::spend::pricing::PriceTable;
 use crate::routing::resolve_target_chain;
 use crate::routing::stage::{select, StageContext};
 use StageTier::{Capable, Efficient};
+
+mod side_requests;
 
 const MODEL: &str = "claude-auto";
 /// Bytes and tokens of every prompt.
@@ -43,6 +46,7 @@ struct Session {
     config: Config,
     router: StageRouterConfig,
     prices: PriceTable,
+    skips: UpstreamSkips,
     request: Value,
     now: Instant,
 }
@@ -60,6 +64,7 @@ impl Session {
             config: Config::default(),
             router,
             prices: PriceTable::from_config(None),
+            skips: UpstreamSkips::default(),
             request: json!({}),
             now: Instant::now(),
         }
@@ -100,6 +105,7 @@ impl Session {
             router: &self.router,
             prices: &self.prices,
             request: &self.request,
+            skips: &self.skips,
             model: MODEL,
             prompt_bytes: BYTES,
         }
@@ -445,6 +451,7 @@ fn select_next(session: &Session, messages: Value) -> (StageSource, bool) {
         request: &json!({"messages": messages}),
         prompt_bytes: BYTES,
         prices: &session.prices,
+        skips: &session.skips,
         headers: &headers,
         read_only: false,
         now: session.now,

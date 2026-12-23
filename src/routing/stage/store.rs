@@ -93,6 +93,9 @@ pub(crate) struct PendingPin {
     /// Whether the router that decided this turn is `cache_aware`, and so
     /// whether the pin keeps a usage history.
     cache_aware: bool,
+    /// Set for a request that shares the session without being a turn of its
+    /// conversation: it takes no turn of the usage history.
+    side_request: bool,
 }
 
 impl PendingPin {
@@ -103,6 +106,12 @@ impl PendingPin {
     /// only when the two agree.
     pub(crate) fn tier(&self) -> StageTier {
         self.session.tier
+    }
+
+    /// Keep this request out of the pin's usage history: `commit` leaves the
+    /// records as they are, numbers no turn, and returns no recorder.
+    pub(crate) fn mark_side_request(&mut self) {
+        self.side_request = true;
     }
 
     /// Overwrite the tier this pin will record, after a judge verdict moved it.
@@ -148,7 +157,8 @@ pub(crate) struct Committed {
     /// none.
     pub flip: Option<(StageTier, StageTier)>,
     /// Where this turn's response reports its usage. `None` for a router
-    /// without `cache_aware`, and for a turn that left the session no live pin.
+    /// without `cache_aware`, for a side request, and for a turn that left the
+    /// session no live pin.
     pub history: Option<HistoryRecorder>,
 }
 
@@ -331,6 +341,7 @@ impl StageRouterStore {
                 observed_compaction: hints.context_compacted,
                 budget,
                 cache_aware: router.cache_aware,
+                side_request: false,
                 session: StageSession {
                     seq,
                     tier: decision.tier,
@@ -440,7 +451,8 @@ impl StageRouterStore {
     /// `cache_aware` router. A turn joins the history of the live entry it
     /// finds, so two concurrent first turns share one and a turn that lost the
     /// `seq` race still counts for the session it was served in. A new history
-    /// starts only with a new pin.
+    /// starts only with a new pin. A side request
+    /// ([`PendingPin::mark_side_request`]) is no turn of it.
     pub(crate) fn commit(&self, pin: PendingPin, now: Instant) -> Committed {
         // The turn was served, so its session is alive whether or not its pin
         // survives the `seq` race below. Refreshed first, under the budget's own
@@ -482,7 +494,9 @@ impl StageRouterStore {
             }
             return Committed {
                 flip: None,
-                history: joined.map(|history| HistoryRecorder::new(&history, pin.session.tier)),
+                history: joined.filter(|_| !pin.side_request).map(|history| {
+                    HistoryRecorder::for_decision(&history, pin.session.tier, pin.session.seq)
+                }),
             };
         }
         let previous = live.map(|current| current.tier);
@@ -498,7 +512,8 @@ impl StageRouterStore {
         let history = joined.or_else(|| pin.cache_aware.then(Arc::default));
         let recorder = history
             .as_ref()
-            .map(|history| HistoryRecorder::new(history, session.tier));
+            .filter(|_| !pin.side_request)
+            .map(|history| HistoryRecorder::for_decision(history, session.tier, session.seq));
         entries.insert(pin.key, session, history);
         evict(&mut entries, scope, now);
         Committed {

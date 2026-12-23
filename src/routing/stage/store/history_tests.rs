@@ -174,6 +174,47 @@ fn a_record_is_marked_when_a_turn_before_it_has_none() {
     assert!(history.snapshot().latest_recorded);
 }
 
+/// Turns 1, 2, 4, 3 report: turn 4 is last and turn 3 is its predecessor.
+#[test]
+fn a_late_reply_is_placed_at_its_turn() {
+    let history = Arc::<UsageHistory>::default();
+    let turns: Vec<_> = [Capable, Capable, Efficient, Capable]
+        .into_iter()
+        .map(|tier| HistoryRecorder::new(&history, tier))
+        .collect();
+    for turn in [1, 2, 4, 3] {
+        turns[turn - 1].record(100, &usage(turn as u64));
+    }
+    let records: Vec<_> = history
+        .records()
+        .iter()
+        .map(|r| (r.tier, r.input))
+        .collect();
+    assert_eq!(
+        records,
+        [(Capable, 1), (Capable, 2), (Efficient, 3), (Capable, 4)]
+    );
+}
+
+#[test]
+fn a_late_reply_keeps_its_place_in_a_full_history() {
+    let history = Arc::<UsageHistory>::default();
+    let turns = MAX_USAGE_RECORDS + 3;
+    let recorders: Vec<_> = (0..turns)
+        .map(|_| HistoryRecorder::new(&history, Capable))
+        .collect();
+    let record = |turn: usize| recorders[turn - 1].record(100, &usage(turn as u64));
+    // The list is full and has evicted before the next to last turn reports.
+    (1..=turns - 2).chain([turns, turns - 1]).for_each(record);
+    let inputs: Vec<_> = history.records().iter().map(|r| r.input).collect();
+    assert_eq!(inputs.len(), MAX_USAGE_RECORDS);
+    assert!(inputs.is_sorted(), "{inputs:?}");
+    assert_eq!(
+        inputs[MAX_USAGE_RECORDS - 3..],
+        [turns - 2, turns - 1, turns].map(|turn| turn as u32)
+    );
+}
+
 #[test]
 fn a_response_without_prompt_tokens_is_not_recorded_but_a_fully_cached_one_is() {
     let (history, recorder) = HistoryRecorder::standalone(Capable);

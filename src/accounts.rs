@@ -31,6 +31,8 @@ pub(crate) use session_binding::persisted_last_used as persisted_last_used_for_t
 pub(crate) use session_binding::MAX_BINDINGS;
 use session_binding::{hash_session_key, CommitOutcome, SessionBindings};
 pub(crate) use session_binding::{thinking_bound, BindingRow};
+#[cfg(test)]
+pub(crate) use upstream_skip::no_skips_for_tests;
 pub(crate) use upstream_skip::UpstreamSkips;
 
 /// Credential-store namespace. Stable account ids only coalesce inside their

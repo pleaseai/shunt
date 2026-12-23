@@ -31,6 +31,8 @@ mod sse_data;
 mod thinking;
 mod thinking_wrap;
 
+pub(crate) use auto_mode_classifier::is_classifier_request;
+
 /// The model `route` puts on the wire for `request`: the provider's
 /// `classifier_model` for an auto-mode classifier request, otherwise the
 /// route's own `upstream_model`. The one rule spend pricing reads, so the

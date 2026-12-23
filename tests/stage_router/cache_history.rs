@@ -3,8 +3,6 @@
 //! byte for byte and with their framing, whether or not spend tracking also
 //! reads them. The same requests with the key off are the control.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::path::PathBuf;
 
 use serde_json::{json, Value};
@@ -13,10 +11,9 @@ use shunt::config::{
 };
 use wiremock::{matchers::method, Mock, MockServer, ResponseTemplate};
 
-mod common;
-mod judge_harness;
-
-use judge_harness::{alias, start_gateway, upstream_with, ROUTER_ID, SESSION};
+use super::{
+    can_bind_loopback, common, start_gateway, tier_alias, upstream_with, ROUTER_ID, SESSION,
+};
 
 const ADMIN_ENV: &str = "SHUNT_TEST_CACHE_HISTORY_ADMIN";
 
@@ -40,10 +37,10 @@ fn config(upstream: &MockServer, cache_aware: bool, spend: bool) -> Config {
         ModelConfig {
             router: Some(router),
             upstream_model: None,
-            ..alias(ROUTER_ID, "tier", "unused")
+            ..tier_alias(ROUTER_ID, "tier", "unused")
         },
-        alias("capable-alias", "tier", "upstream-capable"),
-        alias("efficient-alias", "tier", "upstream-efficient"),
+        tier_alias("capable-alias", "tier", "upstream-capable"),
+        tier_alias("efficient-alias", "tier", "upstream-efficient"),
     ];
     if spend {
         config.server.admin = Some(AdminConfig {
@@ -86,7 +83,7 @@ const MESSAGE: &str = concat!(
 
 #[tokio::test]
 async fn recorded_replies_reach_the_client_byte_for_byte() {
-    if !judge_harness::can_bind_loopback() {
+    if !can_bind_loopback() {
         return;
     }
     let _env = common::set_env(&[(ADMIN_ENV, "admin:admin-secret")]).await;

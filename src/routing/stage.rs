@@ -33,6 +33,8 @@ use axum::http::HeaderMap;
 use serde_json::Value;
 use switchyard_libsy::{pick_tier, DecisionSource, PickOutcome, PickerMode, Tier, ToolSignals};
 
+use crate::accounts::UpstreamSkips;
+use crate::adapters::anthropic::is_classifier_request;
 use crate::config::{ClassifyTrigger, Config, StageRouterConfig, StageRouterPicker};
 use crate::gateway::spend::pricing::PriceTable;
 use crate::routing::context::RouterContext;
@@ -165,6 +167,8 @@ pub(crate) struct StageContext<'a> {
     pub prompt_bytes: usize,
     /// The prices spend tracking bills with, for a `cache_aware` router.
     pub prices: &'a PriceTable,
+    /// The refusal skip windows dispatch reads, for a `cache_aware` router.
+    pub skips: &'a UpstreamSkips,
     /// The inbound headers, read for the `x-claude-code-*` hints
     /// ([`RouterContext`]) only once the requested id turns out to carry a
     /// router — so non-router traffic pays no header lookup at all. A caller
@@ -296,13 +300,21 @@ pub(crate) fn select(
             router,
             prices: context.prices,
             request: context.request,
+            skips: context.skips,
             model,
             prompt_bytes: context.prompt_bytes,
         }),
         context.read_only,
         context.now,
     );
-    let (decision, pin) = (applied.decision, applied.pin);
+    let (decision, mut pin) = (applied.decision, applied.pin);
+    // An auto-mode classifier request carries its parent's session id but is no
+    // turn of the conversation, so its reply stays out of the usage history.
+    if router.cache_aware && is_classifier_request(context.request) {
+        if let Some(pin) = pin.as_mut() {
+            pin.mark_side_request();
+        }
+    }
     // Parked, not written: see [`StageContext::pending`]. Validation forbids a
     // router whose target is itself a router, so one request reaches this line
     // at most once and no earlier pin can be dropped here.

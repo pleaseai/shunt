@@ -20,9 +20,11 @@ use super::{
     store::{upstream_identity, UsageRecord, UsageSnapshot},
     StageTier,
 };
+use crate::accounts::UpstreamSkips;
 use crate::adapters::anthropic::effective_upstream_model;
 use crate::config::{Config, StageRouterConfig};
 use crate::gateway::spend::pricing::{self, PriceTable, Rates};
+use crate::proxy::failover::drop_skipped_routes;
 use crate::routing::resolve_target_chain;
 
 /// One request's inputs to the check, besides the history its pin holds.
@@ -32,6 +34,8 @@ pub(crate) struct CacheCheck<'a> {
     pub router: &'a StageRouterConfig,
     pub prices: &'a PriceTable,
     pub request: &'a Value,
+    /// The refusal skip windows dispatch reads.
+    pub skips: &'a UpstreamSkips,
     /// The id of the `[[models]]` entry that carries the router.
     pub model: &'a str,
     /// Size of the inbound request body, as the history measures it.
@@ -43,8 +47,8 @@ impl CacheCheck<'_> {
     /// `usage` holds its calls.
     pub(super) fn blocks(&self, usage: &UsageSnapshot, from: StageTier, to: StageTier) -> bool {
         let records = usage.records.as_slice();
-        // The latest turn went unrecorded, or another tier's answer arrived
-        // last. Which cache is warm is then unknown.
+        // The latest turn went unrecorded, or the newest record is another
+        // tier's. Which cache is warm is then unknown.
         if !usage.latest_recorded || records.last().map(|record| record.tier) != Some(from) {
             return false;
         }
@@ -103,12 +107,17 @@ impl CacheCheck<'_> {
     }
 
     /// The model `tier`'s first upstream is sent and its rates, looked up with
-    /// the arguments spend tracking bills that upstream's answer with.
+    /// the arguments spend tracking bills that upstream's answer with. `None`
+    /// also when dispatch would skip that upstream after a refusal: neither its
+    /// cache nor its price is then the one the move would meet.
     fn priced(&self, tier: StageTier) -> Option<Priced> {
         let target = tier.target(self.router);
-        let route = resolve_target_chain(self.config, target, self.model)
-            .into_iter()
-            .next()?;
+        let chain = resolve_target_chain(self.config, target, self.model);
+        let (chain, first_skipped) = drop_skipped_routes(self.config, self.skips, chain);
+        if first_skipped {
+            return None;
+        }
+        let route = chain.into_iter().next()?;
         let upstream = upstream_identity(&route.provider, &route.upstream_model);
         let model = effective_upstream_model(self.config, &route, self.request);
         let rates = self.prices.resolve(&route.provider, &route.model, &model)?;

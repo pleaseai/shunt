@@ -33,7 +33,9 @@ pub(crate) mod refusal;
 // classify statuses with these, and the split that moved the loop into `chain`
 // is not a change to where that rule is spelled.
 pub(crate) use chain::{failure_priority, is_advance_status};
-pub(crate) use refusal::{record_refusal, skip_refused_routes, AccountRefused};
+pub(crate) use refusal::{
+    drop_skipped_routes, record_refusal, skip_refused_routes, AccountRefused,
+};
 
 pub(super) async fn forward(
     state: AppState,
@@ -130,6 +132,7 @@ async fn forward_admitted(
         request: body.json(),
         prompt_bytes,
         prices: &state.spend_prices,
+        skips: state.accounts.upstream_skips(),
         headers,
         // A count_tokens probe must reach the same tier as the turn it is
         // measuring without recording it: Claude Code sends those with a history
@@ -374,6 +377,7 @@ async fn forward_admitted(
                                 router: stage_cfg,
                                 prices: &state.spend_prices,
                                 request: body.json(),
+                                skips: state.accounts.upstream_skips(),
                                 model: &outcome.model,
                                 prompt_bytes,
                             },

@@ -41,8 +41,11 @@ pub(crate) struct UsageRecord {
     pub(crate) cache_creation: u32,
     /// [`upstream_identity`] of the upstream that served the call.
     pub(crate) upstream: u64,
-    /// Whether a turn went unrecorded before this one, or an older turn
-    /// finished late: which cache this call found is then unknown.
+    /// Whether, when this call was recorded, the turn numbered before it had
+    /// no record or a later-numbered one already had one (this one finished
+    /// late): which cache this call found is then unknown. Turns are numbered
+    /// as they get recorders, and a missing turn that reports later does not
+    /// clear the mark.
     pub(crate) after_gap: bool,
 }
 
@@ -56,7 +59,10 @@ pub(crate) fn upstream_identity(provider: &str, upstream_model: &str) -> u64 {
 
 /// The history as one read under one lock saw it.
 pub(crate) struct UsageSnapshot {
-    /// Oldest first.
+    /// In turn order, oldest first. A turn precedes another only when it was
+    /// both decided and committed before it. Turns where the two disagree ran
+    /// at the same time, have no order of their own, and keep the order their
+    /// replies finished in.
     pub(crate) records: Vec<UsageRecord>,
     /// Whether the latest turn that got a recorder has a record.
     pub(crate) latest_recorded: bool,
@@ -65,13 +71,15 @@ pub(crate) struct UsageSnapshot {
 #[derive(Debug, Default)]
 struct Log {
     records: Vec<UsageRecord>,
+    /// The decision `seq` and the turn number of each record, index for index.
+    order: Vec<(u64, u64)>,
     /// Number of the latest turn that got a recorder, counting from 1.
     handed_out: u64,
     /// Highest turn number with a record.
     last_recorded: Option<u64>,
 }
 
-/// One pin's calls, oldest first, at most [`MAX_USAGE_RECORDS`].
+/// One pin's calls in turn order, at most [`MAX_USAGE_RECORDS`].
 #[derive(Debug, Default)]
 pub(crate) struct UsageHistory(Mutex<Log>);
 
@@ -87,7 +95,10 @@ impl UsageHistory {
         log.handed_out
     }
 
-    fn push(&self, turn: u64, mut record: UsageRecord) {
+    /// Adds `record` in turn order ([`UsageSnapshot::records`]): before the
+    /// records at the end that were both decided (`seq`) and committed (`turn`)
+    /// after it.
+    fn push(&self, seq: u64, turn: u64, mut record: UsageRecord) {
         let mut log = self.log();
         record.after_gap = log
             .last_recorded
@@ -96,8 +107,14 @@ impl UsageHistory {
         if log.records.len() >= MAX_USAGE_RECORDS {
             let evicted = eviction_index(&log.records);
             log.records.remove(evicted);
+            log.order.remove(evicted);
         }
-        log.records.push(record);
+        let mut at = log.order.len();
+        while at > 0 && log.order[at - 1].0 > seq && log.order[at - 1].1 > turn {
+            at -= 1;
+        }
+        log.order.insert(at, (seq, turn));
+        log.records.insert(at, record);
     }
 
     /// A copy, so a reader holds no lock while it works.
@@ -149,18 +166,28 @@ pub(crate) struct HistoryRecorder {
     tier: StageTier,
     /// Which turn of the history this is.
     turn: u64,
+    /// The turn's decision `seq`.
+    seq: u64,
     /// Set by [`HistoryRecorder::serving`].
     upstream: u64,
 }
 
 impl HistoryRecorder {
-    pub(super) fn new(history: &Arc<UsageHistory>, tier: StageTier) -> Self {
+    pub(super) fn for_decision(history: &Arc<UsageHistory>, tier: StageTier, seq: u64) -> Self {
         Self {
             history: Arc::downgrade(history),
             tier,
             turn: history.hand_out(),
+            seq,
             upstream: 0,
         }
+    }
+
+    /// A recorder of a turn decided in the order it is made, for tests.
+    #[cfg(test)]
+    pub(super) fn new(history: &Arc<UsageHistory>, tier: StageTier) -> Self {
+        let next = history.log().handed_out + 1;
+        Self::for_decision(history, tier, next)
     }
 
     /// Names the upstream whose answers this recorder takes.
@@ -204,7 +231,7 @@ impl HistoryRecorder {
             upstream: self.upstream,
             after_gap: false,
         };
-        history.push(self.turn, record);
+        history.push(self.seq, self.turn, record);
     }
 }
 

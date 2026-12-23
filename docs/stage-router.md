@@ -393,8 +393,13 @@ reported a cache-read count. The kind is a stay for the current tier and a retur
 for the destination; the first visit is neither. It uses the last 32 sizes and the
 last 8 stays or returns. The first visit to a tier and the first two returns to it
 are therefore never blocked. Without an estimate, without a price for either tier,
-or when the newest record is from the other tier, the move stands. The predictor
-looks at the next call only and does not model cache expiry.
+or when the newest record is from the other tier, the move stands. It also stands
+while dispatch would skip the first upstream of either tier after an account
+refusal (issue #817): neither that upstream's cache nor its price is the one the
+move would meet. The check and dispatch share one rule
+(`proxy::failover::refusal::drop_skipped_routes`), so a passthrough upstream and a
+chain whose members are all skipped are judged as configured. The predictor looks
+at the next call only and does not model cache expiry.
 
 **The prices.** `PriceTable::resolve` for the first upstream of each tier, with the
 arguments spend tracking bills with. Overrides and the multiplier apply whether or
@@ -413,14 +418,25 @@ the oldest record inside a run of three of the tier with the most records, or
 the oldest record when there is no such run, so a long stay does not erase the other
 tier's returns. Recorded are complete successful
 responses with a nonzero output count, served by the tier's own first upstream. Not
-recorded are cut streams, failover answers, `count_tokens`, and judge calls. The
+recorded are cut streams, failover answers, `count_tokens`, judge calls, and
+auto-mode classifier requests. The
 prompt size is the inbound body in bytes, measured the same way when recording and
 when estimating.
 
 The history numbers the turns it hands a recorder. While the latest of them has no
-record, which cache is warm is unknown, so the move stands until a reply is recorded
-again. A record that follows a missing or a late one keeps its size for calibration
-but gives no cache evidence. Each record also carries the identity of the upstream
+record, which cache is warm is unknown, so the move stands until a reply is
+recorded again. A record that follows a missing or a late one keeps its size for
+calibration but gives no cache evidence. Records are kept in turn order even when
+a reply finishes late. Turns that ran at the same time and were decided in one
+order but committed in the other keep the order their replies finished in.
+
+An auto-mode classifier request carries its parent's session id but is no turn of
+the conversation. It is recognized by the opening of its system prompt
+(`is_classifier_request`), takes no turn number, gets no recorder, and leaves the
+records as they are. It writes the pin and counts toward dwell like any other
+request.
+
+Each record also carries the identity of the upstream
 that served it, the provider and the upstream model. When a tier's first upstream
 changes in a config reload, the pin stays but the check ignores every record up to
 the last one that names the old upstream.
@@ -439,10 +455,11 @@ undecided turn that `classify_trigger` allows asks again until the budget is spe
 A blocked move also adds no usage for the destination, so later estimates rest on
 the same old records.
 
-A `count_tokens` probe runs the scorer's check too, so it names the same tier as the
-real turn on a pinned session. Every estimate is logged with its three costs, at
-`info` when it blocks and at `debug` otherwise. With the key absent there is no
-history and no check.
+A `count_tokens` probe runs the scorer's check too, but it consults no judge and
+may read a history that has since gained a record, so even on a pinned session it
+can name a different tier than the real turn. Every estimate is logged with its
+three costs, at `info` when it blocks and at `debug` otherwise. With the key
+absent there is no history and no check.
 
 ## 5. Resolution and the client-facing id
 

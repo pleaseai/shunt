@@ -28,6 +28,7 @@ use axum::http::{HeaderMap, StatusCode};
 
 use crate::{
     accounts::{epoch_secs_after, UpstreamSkips},
+    config::Config,
     routing::Route,
     server::AppState,
 };
@@ -73,10 +74,23 @@ pub(crate) fn record_refusal(
 }
 
 /// Drop the routes whose upstream is inside a refusal skip window, keeping
-/// the order of the rest. A route that is passthrough now is never dropped,
-/// even when a window recorded earlier under its name survives a reload that
-/// switched the upstream's auth. When every route is skipped the configured
-/// chain is returned unchanged, so the request is still tried in order.
+/// the order of the rest, and report whether the first one was among them. A
+/// route that is passthrough now is never dropped, even when a window recorded
+/// earlier under its name survives a reload that switched the upstream's auth.
+/// When every route is skipped the configured chain is returned unchanged, so
+/// the request is still tried in order. The one policy dispatch and the
+/// `cache_aware` check of a stage router share.
+pub(crate) fn drop_skipped_routes(
+    config: &Config,
+    skips: &UpstreamSkips,
+    routes: Vec<Route>,
+) -> (Vec<Route>, bool) {
+    skips.retain_unskipped(routes, |route| {
+        (!config.route_is_passthrough(route)).then_some(route.provider.as_str())
+    })
+}
+
+/// [`drop_skipped_routes`] for a chain about to be dispatched.
 ///
 /// The chain is dispatched with the caller's own `headers`, so when skipping
 /// drops the configured primary the caller's credential slots are removed from
@@ -91,12 +105,8 @@ pub(crate) fn skip_refused_routes(
     routes: Vec<Route>,
     headers: &mut HeaderMap,
 ) -> Vec<Route> {
-    let (routes, primary_dropped) = state
-        .accounts
-        .upstream_skips()
-        .retain_unskipped(routes, |route| {
-            (!state.config.route_is_passthrough(route)).then_some(route.provider.as_str())
-        });
+    let (routes, primary_dropped) =
+        drop_skipped_routes(&state.config, state.accounts.upstream_skips(), routes);
     if primary_dropped {
         headers.remove("authorization");
         headers.remove("x-api-key");

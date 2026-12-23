@@ -488,6 +488,8 @@ A move also goes through when shunt cannot estimate its cost:
   calls that report a cache-read count are counted.
 - Either model has no price.
 - The newest recorded call came from the other tier.
+- The first upstream of either tier is being skipped after it refused the account,
+  and the request would go to another upstream in that tier's chain.
 
 The first moves of a session are therefore never blocked. The first visit to a model
 and the first two returns to it always go through.
@@ -538,7 +540,8 @@ upstream of each tier.
 - **The history is short and temporary.** shunt keeps at most 64 calls per session
   and agent, as tiers, sizes, and token counts, never text. The history goes when the
   session's pin goes, and it does not survive a restart. Only complete replies from
-  the tier's own first upstream are recorded, so a failover reply is not.
+  the tier's own first upstream are recorded, so a failover reply is not. An
+  auto-mode classifier request is not recorded either, and is not counted as a turn.
 - **A turn that was not recorded pauses the check.** After one, the check lets a move
   through until a reply is recorded again.
 - **A new first upstream starts over.** When a tier's first upstream changes in a

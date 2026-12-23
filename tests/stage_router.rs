@@ -36,6 +36,8 @@ use wiremock::{
 mod common;
 
 // Split only for the 500-line ceiling.
+#[path = "stage_router/cache_history.rs"]
+mod cache_history;
 #[path = "stage_router/cache_stay.rs"]
 mod cache_stay;
 #[path = "stage_router/cache_support.rs"]

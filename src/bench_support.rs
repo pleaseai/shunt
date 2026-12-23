@@ -36,6 +36,7 @@ pub use switchyard_libsy::ToolSignals;
 #[cfg(feature = "prefill-router")]
 pub use crate::routing::prefill::messages_from_body;
 
+use crate::accounts::UpstreamSkips;
 use crate::config::{Config, StageRouterConfig, ToolSemanticsConfig};
 use crate::error::ShuntError;
 use crate::gateway::spend::pricing::PriceTable;
@@ -167,6 +168,7 @@ pub fn resolve_chain(
         // size, and zero gives it no estimate.
         prompt_bytes: 0,
         prices: &prices,
+        skips: &UpstreamSkips::default(),
         headers,
         read_only,
         now,
