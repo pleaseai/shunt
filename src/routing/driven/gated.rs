@@ -41,7 +41,7 @@ use switchyard_libsy::{drive as libsy_drive, LibsyError, RoutingOutcome};
 use switchyard_protocol::{LlmRequest, Request};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
-use deadline::gated_deadline;
+use deadline::{gated_deadline, within_drive};
 use evidence::{latch_step, read_evidence, FirstCall, JudgeReading};
 
 use super::drive::{reserve, DriveNotes};
@@ -156,6 +156,7 @@ pub(crate) async fn drive_gated(
     let request_used = &request_used;
     let first_call = OnceLock::new();
     let first_call = &first_call;
+    let started = tokio::time::Instant::now();
     let outcome = tokio::time::timeout(
         gated_deadline(bounds),
         libsy_drive(
@@ -202,6 +203,10 @@ pub(crate) async fn drive_gated(
                     if first {
                         return gated_call(gated, call, bounds, slot).await;
                     }
+                    let bounds = match kind {
+                        GatedKind::Escalation => within_drive(bounds, started.elapsed()),
+                        GatedKind::Advisor => bounds,
+                    };
                     // A strong turn's drive must finish for libsy to count the
                     // turn, so its judge never answers with an error.
                     if turn != FirstCall::Weak {
