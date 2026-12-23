@@ -163,5 +163,6 @@ turns the client receives nothing until the weak turn is complete and judged. A
 turn that latches also pays for the weak call it discards, which still consumed
 its upstream's quota.
 
-A return policy adds a judge call, and the same wait, to every strong turn from
-`strong_min_calls` on.
+A return policy adds a judge call, and the same wait, to each strong turn after
+the one that escalated, from `strong_min_calls` on, while `max_judge_calls` is not
+spent.
