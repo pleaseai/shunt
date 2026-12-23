@@ -128,7 +128,7 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 
 ### Automated Tests
 
-- [ ] `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all-features --workspace` pass.
+- [x] `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all-features --workspace` pass.
 - [x] `cargo bench --no-run --features bench` compiles, because one benchmark builds the classifier settings directly.
 
 ### Manual Testing
