@@ -769,6 +769,18 @@ Four points were left open in the proposed draft and decided on 2026-09-18:
   or `max_judge_calls` is spent. With the allowance already spent, the strong
   turn is not held but streams live. The rules, labels, and costs are in
   `docs/routing-algorithms.md` §8.
+- **2026-12-23 (issue #943) — a decision model can judge a composite router or a
+  capability classifier.** A decision model returns a probability for each of a
+  fixed set of choices. It is registered as `[decision_models.<name>]`, outside
+  the provider table. This extends §2's "targets are public model ids" and
+  "shunt's providers are its only client layer": the judge key of these two
+  forms may also name a decision model, which has no route, cannot answer a
+  turn, and is not listed in `/v1/models`. shunt calls its `endpoint` with its
+  own client, which follows no redirects and sends only the key named by
+  `api_key_env`. Admission counts it as a judge that injects a gateway
+  credential. The judge limits, outcome labels, and spend recording are
+  unchanged. A provider kind was rejected, because it would make the model
+  routable. The rules are in `docs/routing-algorithms.md` §9.
 
 ### 10. Verification before code
 

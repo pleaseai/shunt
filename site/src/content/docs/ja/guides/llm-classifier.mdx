@@ -14,6 +14,9 @@ description: ターン全体を LLM ジャッジに決めさせます — 強力
 | `custom` | 自分で書いたスキーマに一致する JSON。そこから JSON Pointer がモデルグループを選びます | そのグループの最初のモデル |
 | `escalation` | **完成した**効率側のターンに対する判断 | [エスカレーション](/ja/guides/escalation/)を参照 |
 
+上の表は、チャットモデルをジャッジにする場合の説明です。`capability` モードでは、代わりに
+[決定モデル](#決定モデルをジャッジにする)をジャッジにできます。
+
 このページでは `capability` と `custom` を扱います。どちらもターンが実行される前に決め、
 ターンを留め置くことはありません。`escalation` はすでに存在するターンを判定するので、
 [別のページ](/ja/guides/escalation/)で扱います。
@@ -52,6 +55,92 @@ base_threshold = 0.5
 `0` なら何も加算しません。`threshold_step` が `0` の間は効果がありません。`prompt` はパッケージの capability
 プロンプトを置き換えます。スキーマは構造化出力の設定として別に送られるため、プロンプトに
 `{{RESPONSE_SCHEMA}}` を含めてはなりません。
+
+## 決定モデルをジャッジにする
+
+決定モデルは、選択肢が固定された質問を受け取り、選択肢ごとの確率を返します。
+[`[decision_models.<name>]`](/ja/reference/configuration/#decision_modelsnameオプション)
+に登録し、`classifier_target` にその名前を書きます。受け付けるのは `capability` 分類器と
+[コンポジットルーター](/ja/guides/composite/#決定モデルをジャッジにする)だけです。
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+
+[[models]]
+id = "claude-decided"
+
+[models.router]
+type = "llm_classifier"
+mode = "capability"
+classifier_target = "decide"
+strong_target = "claude-opus-4-8"
+weak_target = "claude-sonnet-4-6"
+
+[models.router.decision]
+cutoff = 0.6
+```
+
+既定では、shunt はタスクを強力なモデルで始めるべきか、効率的なモデルで始めるべきかを尋ねます。
+`capable` の確率が `cutoff`（既定値 `0.6`）を上回ると、ターンは `strong_target` へ行きます。
+それ以外は `weak_target` へ行きます。サービスがどの選択肢を選んだと示しても、shunt は参照しません。
+
+チャットモデルのジャッジ用のキー（`base_threshold`、`threshold_step`、`unmatched_steps`、
+`prompt`、`max_output_tokens`）は適用されず、どれか 1 つでも書くと設定の読み込みに失敗します。
+質問とカットオフを置き換える `decision` のキーは
+[設定リファレンス](/ja/reference/configuration/#decision-テーブル)にあります。
+
+### カットオフを調整し、先に比較する
+
+**確率は較正されていません。** カットオフ `0.6` は、そのようなターン 10 回のうち 6 回に強力な
+モデルが必要だという意味ではありません。カットオフは自分のトラフィックで調整してください。
+カットオフを高くすると、強力なモデルへ行くターンが減ります。コンポジットルーターの既定値は
+`0.92` なので、ジャッジを 2 つのルータータイプの間で移すと、強力なモデルが選ばれる頻度が
+変わります。
+
+shunt は、チャットモデルのジャッジより決定モデルを推奨しません。両者のレイテンシ、コスト、
+ルーティングの一致度は、実際のトラフィックで比較されていません。切り替える前に、自分の
+トラフィックで 3 つすべてを比較してください。
+
+### 決定サービスが受け取るもの
+
+**shunt は、選択した会話メッセージを決定サービスに送ります。自分で運用しているサービスで
+なければ、第三者に送ることになります。** 既定では、最初のタスクと直近 10 ターンを送ります。
+アシスタントのターン、ツール呼び出し、ツール結果、画像も含まれます。件数は
+`recent_turn_window` で変えられます。ウィンドウを設定しないチャットモデルのジャッジが受け取るのは
+最初のタスクと最新のユーザーメッセージだけなので、決定モデルはそれより多くを受け取ります。
+shunt が送るキーは `api_key_env` が指すものだけで、呼び出し元の資格情報は送りません。
+
+[`judge_max_images`](#ジャッジが見る画像) は、チャットモデルのジャッジと同じように適用されます。
+決定モデルのジャッジには常にターンのウィンドウがあるため、ウィンドウ内の他のメッセージや
+ツール結果にある画像は数えられず、そのまま送られます。画像を拒否するサービスはエラーを返し、
+ターンはフォールバック先へ行きます。
+
+### 決定呼び出しが失敗したとき
+
+フォールバックはチャットモデルのジャッジと同じです。`strong_target` へ行き、ルートソースは
+`classifier_fail_open` です。エラー、タイムアウト、サイズ超過の応答、使える確率のない応答が
+失敗にあたります。shunt は 1 回だけ試行し、リダイレクトには従いません。`judge_timeout_ms`、
+`judge_max_response_bytes`、`max_judge_calls` が適用されます。
+
+キーの変数が未設定の場合もフォールバックします。shunt はリクエストを送らず、その呼び出しを
+`upstream_error` として数えます。どの失敗だったかは
+[`shunt.router.judge_calls`](/ja/guides/opentelemetry/) の結果の値でわかります。
+
+決定呼び出しの料金は、判定されたターンの呼び出し元に課金されます。価格の付け方は
+[決定呼び出しに価格を付ける](/ja/reference/configuration/#決定呼び出しに価格を付ける)を
+参照してください。
+
+### サービスと形式
+
+shunt は System One の決定形式を使います。このバージョンは OpenAI Decisions 形式に対応して
+いません。System One のエンドポイントを持つサービスには、OpenRouter の Decisions エンドポイントや
+TypeSafe のものがあります。OpenRouter は `/api/alpha/decisions` を alpha と呼んでおり、同じ
+ボディを受け付ける `/api/v1/decisions` も公開しています。上のモデルは一例です。現在利用できる
+モデルはプロバイダーに確認してください。shunt を実際の決定サービスに接続して動かしたことは
+ありません。
 
 ## `mode = "custom"`
 
@@ -199,7 +288,8 @@ policy = { type = "target_selector", selector = "/target" }
 
 ## ターゲットとジャッジ
 
-ターゲットもジャッジも、ステージルーターと同じ 1 ホップ規則に従う通常の公開モデル id で、
+ターゲットもジャッジも、ステージルーターと同じ 1 ホップ規則に従う通常の公開モデル id です。
+ルートを持たない[決定モデル](#決定モデルをジャッジにする)だけは例外です。チャットモデルの
 ジャッジは **passthrough** ルートに解決されてはいけません。ジャッジ呼び出しは呼び出し元の
 資格情報をひとつも運ばないので、passthrough ルートには動かすものが残らないからです。どの
 ジャッジも従う一般的な規則 — 資格情報、アドミッション、呼び出しごとの上限 — は

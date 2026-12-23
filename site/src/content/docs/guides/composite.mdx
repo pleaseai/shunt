@@ -56,6 +56,58 @@ downward one holds the efficient tier (`efficient_hold`). Under `user_turn`, a n
 user turn clears the hold. The six [per-call bounds](/reference/configuration/#per-call-bounds) go
 on `[models.router]`, not inside either sub-table.
 
+## Use a decision model as the judge
+
+The judge can be a [decision model](/reference/configuration/#decision_modelsname-optional),
+which returns a probability for each of a fixed set of choices:
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+
+[[models]]
+id = "claude-composite-decided"
+
+[models.router]
+type = "composite"
+
+[models.router.classifier]
+target = "decide"
+classify_trigger = "user_turn"
+
+[models.router.classifier.decision]
+cutoff = 0.92
+
+[models.router.stage]
+capable_target = "claude-opus-4-8"
+efficient_target = "claude-sonnet-4-6"
+confidence_threshold = 0.5
+```
+
+The capable tier becomes the fall-open tier when the probability of `capable` is
+strictly above `cutoff`, which defaults to `0.92`. Otherwise the efficient tier does.
+A turn the signals decide is still decided by the signals. `classify_trigger` stays
+required, and writing `classifier.base_threshold` fails the load.
+
+**The probability is not calibrated.** Tune the cutoff on your own traffic. The default
+differs from the `0.6` of a `capability` classifier, so moving a judge between the two
+router types changes how often the capable model is chosen. shunt does not recommend a
+decision model over a chat-model judge. Their latency, cost, and routing agreement have
+not been compared on real traffic, so compare all three on your own traffic first.
+
+**The conversation goes to the decision service.** The judge always sends the opening
+task and the last 10 turns, including tool calls, tool results, and images.
+`stage.recent_turn_window` does not change that, because it feeds only the signals.
+A composite judge has no image limit. A service that rejects images causes the fallback
+described below.
+
+A failed decision call is handled like a failed chat-model judge call. The session
+keeps the tier it already holds, or takes the efficient tier when it holds none.
+What is sent, which services work, and how the call is billed are in the
+[LLM Classifier guide](/guides/llm-classifier/#use-a-decision-model-as-the-judge).
+
 ## When the judge is not reached
 
 A turn the classifier cannot reach falls open to `stage.efficient_target`, which is

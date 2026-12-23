@@ -160,6 +160,11 @@ shapes make judge calls — a `stage_router`'s
 one), and the classifier form of [`[models.subagents]`](/guides/subagents/).
 Every other type makes none.
 
+The judge of a composite router or of a capability classifier can instead be a
+[decision model](/reference/configuration/#decision_modelsname-optional). It has no
+route: it runs on the key its registration names and uses no pool quota. For admission
+it counts as a judge that injects a gateway credential.
+
 A judge buys back accuracy — a real part of what the upstream
 classifier-assisted configurations measured — and pays for it in latency and in
 the judge target's own pool quota. These rules hold for every judge:

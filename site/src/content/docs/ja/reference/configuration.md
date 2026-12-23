@@ -220,7 +220,7 @@ key = "${file:/run/secrets/shunt-reporting-key}"
 
 | キー | 必須 | 意味 |
 | :-- | :-- | :-- |
-| `upstream` | はい | 構成済みの upstream 名である必要があります |
+| `upstream` | はい | 構成済みの upstream 名か、[`[decision_models]`](#decision_modelsnameオプション) のエントリ名である必要があります |
 | `model` | はい | クライアントまたは upstream のモデル id。大文字小文字を区別せずに一致 |
 | `input`, `output`, `cache_read`, `cache_write` | はい | 100 万トークンあたりの USD。それぞれ最小 `0.001`、最大 `18,446,744,073` |
 
@@ -240,6 +240,27 @@ cache_write = 4.125
 ```
 
 範囲外の multiplier、欠落または範囲外の rate、空の `upstream`、構成されていない upstream を指す `upstream`、1 つの upstream で同じモデルを指す 2 行は、いずれも起動時の検証で失敗します。2 行が衝突するのは文字列が同じときではなく、同じモデルを指すときです。`claude-sonnet-4-6` と `claude-sonnet-4-6-20260217` は 1 つのモデルです。組み込みモデルでもなく、**その行の `upstream`** でどの `[[models]]`・`[[routes]]`・`[[route_prefixes]]` エントリーからも要求できない `model` は、エラーではなく警告を記録します。この検査は upstream 単位で、プレフィックスルートも対象とし、プレフィックスはルーティングとは異なり大文字小文字を区別せずに比較します(ただしルーティングは最初の一致を採用するため、別の場所へルーティングする先行プレフィックスが大文字小文字まで一致する接頭辞として含むプレフィックスは隠れてしまい、対象に含まれません)。行はリクエストのモデルと大文字小文字を区別せずに一致するため、そのモデルのいずれかの綴りがその upstream にルーティングされれば行は到達可能であり、綴りを選ぶのはクライアントだからです。別の upstream の `upstream_model` としてのみマッピングされたモデルは依然として警告され、その行の upstream にある `[[route_prefixes]]` エントリーが処理するモデルは警告されません。`[models.router]` の id は、そのルーターの target と judge が解決される upstream で要求でき(judge の呼び出しもルーターの id で価格が付きます)、`noop` ルーターは自ら upstream を呼び出しません。同じエントリーの `[models.subagents]` オーバーレイは、その呼び出しも親 id で価格が付くため、オーバーレイの target と judge が解決される upstream を加えます。それ以外の upstream にあるその id の行は警告されます。`server.default_provider` を指す行は警告されません。どのルートやプレフィックスにも一致しなかったモデルは、すべてその provider にルーティングされるためです。受信 Codex エンドポイントの provider を指す行、および `[[server.codex_endpoint.routes]]` エントリの provider を指し、そのルートのモデルまたは upstream モデルを指定する行も警告されません。組み込みの料金表には GPT/Codex の価格がないため、オーバーライド行を追加するまで Codex エンドポイントのモデルは不明モデルのレートで課金されます。
+
+#### 決定呼び出しに価格を付ける
+
+[決定モデル](#decision_modelsnameオプション)は、自身の名前で価格が付きます。`upstream` にその
+名前を、`model` にエントリの `model` を指定します（ルーターの id も一致します）。
+
+```toml
+[[server.spend.pricing.overrides]]
+upstream = "decide"
+model = "inception/mercury-decide:free"
+input = 0.10
+output = 0.40
+cache_read = 0.10
+cache_write = 0.10
+```
+
+行がなければ、呼び出しは上記の未知モデルのレートで課金されます。`usage` を報告しない応答は
+サイズから推定して課金するため、たいていは実際より少なく課金されます。料金は判定されたターンの
+呼び出し元に課金され、そのターンを passthrough ルートが処理した場合も同じです。課金するのは
+`2xx` の応答だけです。どのルーターもそのモデルに尋ねない場合や、`model` がどちらの id にも
+一致しない場合、決定モデルの行は警告を出します。
 
 モデル id は照合前に正規化されます。Claude Code の `[1m]` コンテキストウィンドウヒント、Bedrock のリージョン接頭辞と `anthropic.` 名前空間、Bedrock の `-v<major>:<minor>` バージョン接尾辞、日付スナップショット接尾辞（`-20260217`、`@20251101`）、そして OpenRouter・Vercel AI Gateway 形式が対象です。後者は `anthropic/` 名前空間を取り除き、ドット区切りのバージョンをハイフンに変換するため、`anthropic/claude-opus-4.8` は `claude-opus-4-8` として価格計算されます。`~anthropic/claude-sonnet-latest` のような浮動エイリアスはバージョンを指定しないため、価格を計算できないままです。
 
@@ -812,13 +833,17 @@ base_threshold = 0.5
 | :-- | :-- | :-- |
 | `type` | ✅ 必須 | `llm_classifier` |
 | `mode` | ✅ 必須 | `capability` |
-| `classifier_target` | ✅ 必須 | ジャッジの公開モデル id。尋ねるだけで提供はしません |
+| `classifier_target` | ✅ 必須 | ジャッジの公開モデル id、または[決定モデル](#decision_modelsnameオプション)の名前。尋ねるだけで提供はしません |
 | `strong_target` | ✅ 必須 | ジャッジが自信を持てなかったタスクが行くモデル id |
 | `weak_target` | ✅ 必須 | ジャッジが解けると見たタスクが行くモデル id |
-| `base_threshold` | ✅ 必須 | それでも `weak_target` に送る解決確率の下限。`(0.0, 1.0]` |
+| `base_threshold` | ✅ チャットモデルのジャッジでは必須 | それでも `weak_target` に送る解決確率の下限。`(0.0, 1.0]`。決定モデルのジャッジと併用すると拒否されます |
 | `threshold_step` | `0.0` | 有限かつ非負。不確実な判定には 1 回、サポート外の判定には 2 回、一致しない判定には `unmatched_steps` 回（既定値は 1 回）加算されます。`base_threshold + 2 × threshold_step` は `1.0` 以下である必要があります |
 | `unmatched_steps` | `1` | 一致しない判定に `threshold_step` を加算する回数。`0`、`1`、`2` のいずれか。`threshold_step` が `0` の間は効果がありません |
 | `prompt` | パッケージのプロンプト | パッケージの capability プロンプトを置き換えます。スキーマは構造化出力の設定として別に送られるため、プロンプトに `{{RESPONSE_SCHEMA}}` を含めてはならず、空白だけでもいけません |
+| `decision` | — | 決定モデルのジャッジ専用の [`decision` テーブル](#decision-テーブル) |
+
+[決定モデル](#decision_modelsnameオプション)のジャッジでは、`base_threshold`、
+`threshold_step`、`unmatched_steps`、`prompt`、`max_output_tokens` は拒否されます。
 
 **`mode = "custom"`** — プロンプトと JSON Schema を自分で与え、JSON Pointer が判定から
 **モデルグループ名**を取り出します。そのグループの最初のモデルがターンを処理します。
@@ -860,7 +885,7 @@ policy = { type = "target_selector", selector = "/target" }
 | :-- | :-- | :-- |
 | `classify_trigger` | `every_request` | ジャッジを走らせるタイミング。`every_request` はツールの継続ターンも含めて毎ターン判定します。`user_turn` は新しい人間のユーザーターンごとに判定し、その間のツール呼び出しではそのターゲットを保持します。`new_session` は一度だけ判定し、セッション中はそのターゲットを使い続けます |
 | `message_hash_fallback` | `false` | セッション id を送らないクライアント向けに、最初のユーザーメッセージで保持のキーを取ります。`classify_trigger = "new_session"` が必要で、他のトリガーで設定すると起動エラーです |
-| `recent_turn_window` | 未設定 | 設定すると、ジャッジが追加で見る直近のターン数。最低でも `1` |
+| `recent_turn_window` | 未設定 | 設定すると、ジャッジが追加で見る直近のターン数。最低でも `1`。決定モデルのジャッジには常にウィンドウがあり、未設定なら `10` です |
 | `judge_max_images` | 未設定（上限なし） | 最新のユーザーメッセージの画像のうち、ジャッジが見られる数。`0` ならテキストと画像ごとのプレースホルダーを送ります。正の上限は画像を切り詰めません。判定するターンが上限を超えると、ジャッジ呼び出しなしで既定のターゲットへ行き、結果は `input_rejected` です。classifier 形式の [`[models.subagents]`](#modelssubagentsオプション) でも使え、`escalation` と `composite` では使えません。[ジャッジが見る画像](/ja/guides/llm-classifier/#ジャッジが見る画像)を参照 |
 | `max_output_tokens` | `4096` | ジャッジの判定に対する完了トークンの上限。最低でも `1` |
 
@@ -871,8 +896,9 @@ policy = { type = "target_selector", selector = "/target" }
 `count_tokens` プローブがジャッジを呼ぶことはありません。保持、予算、プローブの挙動は
 [LLM 分類器ガイド](/ja/guides/llm-classifier/#ジャッジが走るタイミング)にあります。
 
-ターゲットもジャッジも、ステージルーターと同じ 1 ホップ規則に従う通常の公開モデル id で、
-ジャッジは **passthrough** ルートに解決されてはいけません。理由は[上](#modelsrouterclassifierオプション)
+[決定モデル](#decision_modelsnameオプション)を除くすべてのターゲットとジャッジは、ステージ
+ルーターと同じ 1 ホップ規則に従う通常の公開モデル id で、チャットモデルのジャッジは
+**passthrough** ルートに解決されてはいけません。理由は[上](#modelsrouterclassifierオプション)
 のとおりです。
 
 #### `mode = "escalation"`
@@ -970,10 +996,11 @@ confidence_threshold = 0.5
 | キー | 既定値 | 意味 |
 | :-- | :-- | :-- |
 | `type` | ✅ 必須 | `composite` |
-| `classifier.target` | ✅ 必須 | ティアジャッジの公開モデル id。尋ねるだけで提供はしません |
-| `classifier.base_threshold` | ✅ 必須 | それでも効率ティアに送る `p_solve` の下限。`(0.0, 1.0]` |
+| `classifier.target` | ✅ 必須 | ティアジャッジの公開モデル id、または[決定モデル](#decision_modelsnameオプション)の名前。尋ねるだけで提供はしません |
+| `classifier.base_threshold` | ✅ チャットモデルのジャッジでは必須 | それでも効率ティアに送る `p_solve` の下限。`(0.0, 1.0]`。決定モデルのジャッジと併用すると拒否されます |
 | `classifier.classify_trigger` | ✅ 必須 | `user_turn` は人間が話すたびにティアを選び直し、`new_session` は一度選んで保持します。`every_request` はここでは**拒否**されます — ツールの 1 ステップごとにジャッジを呼ぶコストこそ、このタイプが避けようとしているものだからです |
 | `classifier.message_hash_fallback` | `false` | セッション id を送らないクライアント向けに、最初のユーザーメッセージをハッシュしてティアを保持します |
+| `classifier.decision` | — | 決定モデルのジャッジ専用の [`decision` テーブル](#decision-テーブル) |
 | `stage.capable_target` | ✅ 必須 | 強力なティア |
 | `stage.efficient_target` | ✅ 必須 | 効率的なティア |
 | `stage.confidence_threshold` | ✅ 必須 | 決定的なシグナルに必要な裏付けの度合い。`(0.0, 1.0]` |
@@ -1388,6 +1415,68 @@ policy = { type = "target_selector", selector = "/target" }
 
 6 つの[呼び出しごとの上限](#呼び出しごとの上限)は、呼び出しを行う当事者であるこの
 テーブルに置きます。ジャッジは他と同じ規則に従います — 1 ホップ、passthrough ルート禁止。
+
+## `[decision_models.<name>]`（オプション）
+
+**決定モデル**は、固定された選択肢ごとの確率でルーターの質問に答えます。判定するだけで、ターンに
+応答することはなく、`/v1/models` にも現れません。この名前を指定できるのは、
+[`composite`](#type--composite) ルーターのジャッジと、
+[`mode = "capability"` の `llm_classifier`](#type--llm_classifier) のジャッジだけです。ほかで
+使うと設定の読み込みに失敗します。どうルーティングし、何を受け取るかは
+[LLM 分類器ガイド](/ja/guides/llm-classifier/#決定モデルをジャッジにする)で説明しています。
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+```
+
+| キー | 必須 | 意味 |
+| :-- | :-- | :-- |
+| `endpoint` | ✅ | サービスの決定ルートの完全な URL。`https`、またはループバックホストの `http` で、userinfo は不可 |
+| `api_key_env` | ✅ | サービスのキーを保持する環境変数。呼び出しごとに読み、`Authorization: Bearer` として送ります |
+| `model` | ✅ | サービスに送るモデル名 |
+
+ジャッジのキーには `<name>` を書きます。`[1m]` ヒントは付けても付けなくても構いません。名前自体は
+空にできず、`[1m]` で終わってはならず、provider 名、`[[models]]` の id、`[[routes]]` の model と
+同じにできません。サービスは System One 形式に対応している必要があります。ループバックの `http`
+エンドポイントへの呼び出しはホストのプロキシを経由せず、どの呼び出しもリダイレクトに従いません。
+
+[アドミッション](/ja/guides/routing/#ジャッジ呼び出し)では、決定モデルはゲートウェイの資格情報を
+使うジャッジとして扱われます。
+
+### `decision` テーブル
+
+`capability` 分類器では `[models.router.decision]`、コンポジットルーターでは
+`[models.router.classifier.decision]` です。省略できます。チャットモデルのジャッジと併用すると、
+空でも設定の読み込みに失敗します。
+
+| キー | 既定値 | 意味 |
+| :-- | :-- | :-- |
+| `cutoff` | `capability` は `0.6`、`composite` は `0.92` | `0` から `1`。比較対象の確率がこの値を上回ると、ターンは capable になります |
+| `instructions` | パッケージの指示 | 既定の指示を置き換えます |
+| `choices` | `capable` と `efficient` | `{ id, description }` の配列。空にできず、id は重複できません |
+| `apply_cutoff_to` | `capable` | 確率を `cutoff` と比較する選択肢。選択肢のいずれかを指定します |
+
+既定の質問は、タスクを強力なモデルと効率的なモデルのどちらで始めるべきかを尋ねます。タスク全体の
+成功率を第一に、総コストの低さを第二に重視します。`capable` の id を含まない独自の `choices` を
+使う場合は `apply_cutoff_to` が必要です。
+
+```toml
+# コンポジットルーターでは [models.router.classifier.decision] と書きます。
+[models.router.decision]
+cutoff = 0.7
+instructions = "Pick the kind of model this task needs."
+apply_cutoff_to = "hard"
+choices = [
+  { id = "hard", description = "The task needs the more capable model." },
+  { id = "routine", description = "The efficient model can complete the task." },
+]
+```
+
+[呼び出しごとの上限](#呼び出しごとの上限)のうち `judge_timeout_ms`、`judge_max_response_bytes`、
+`max_judge_calls` が決定呼び出しに適用されます。
 
 ## `[store]`（オプション）
 

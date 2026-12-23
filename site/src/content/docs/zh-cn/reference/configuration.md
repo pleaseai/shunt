@@ -220,7 +220,7 @@ key = "${file:/run/secrets/shunt-reporting-key}"
 
 | 键 | 必填 | 含义 |
 | :-- | :-- | :-- |
-| `upstream` | 是 | 必须是已配置的 upstream 名称 |
+| `upstream` | 是 | 必须是已配置的 upstream 名称,或某个 [`[decision_models]`](#decision_modelsname可选) 条目的名称 |
 | `model` | 是 | 客户端或 upstream 模型 id,匹配时不区分大小写 |
 | `input`、`output`、`cache_read`、`cache_write` | 是 | 每百万 token 的 USD,各自最小 `0.001`,最大 `18,446,744,073` |
 
@@ -240,6 +240,25 @@ cache_write = 4.125
 ```
 
 超出范围的 multiplier、缺失或超出范围的费率、空的 `upstream`、指向未配置 upstream 的 `upstream`,以及在同一个 upstream 上为同一模型配置的两行,都会导致启动时校验失败。两行冲突的判定依据是指向同一个模型,而非字符串相同:`claude-sonnet-4-6` 与 `claude-sonnet-4-6-20260217` 是同一个模型。若 `model` 既不是内置模型,也不是**在该行自己的 `upstream` 上**任何 `[[models]]`、`[[routes]]`、`[[route_prefixes]]` 条目能够请求的模型,则只记录警告。该检查按 upstream 进行,并涵盖前缀路由,且与路由不同,按大小写不敏感匹配前缀(但路由采用第一个匹配,因此被前面路由到别处、且以大小写完全一致的方式作为其前缀的条目所遮蔽的前缀不计入)——行与请求模型按大小写不敏感匹配,因此只要该模型的任一拼写能路由到该 upstream,该行就是可达的,而拼写由客户端决定:仅作为其他 upstream 的 `upstream_model` 映射的模型仍会告警,而由该行 upstream 上的 `[[route_prefixes]]` 条目提供的模型则不会。`[models.router]` 的 id 可在其 target 与 judge 解析到的 upstream 上请求(judge 调用同样按路由器 id 计价),而 `noop` 路由器自身不调用任何 upstream;同一条目上的 `[models.subagents]` 覆盖层的调用同样按父 id 计价,因此还会加入其 target 与 judge 解析到的 upstream。该 id 在其他 upstream 上的行会告警。指向 `server.default_provider` 的行不会告警,因为路由会把所有未被 route 或 prefix 认领的模型都发往该 provider。指向入站 Codex 端点 provider 的行,以及指向 `[[server.codex_endpoint.routes]]` 条目 provider 且写明该 route 的模型或 upstream 模型的行,同样不会告警。内置价目表没有 GPT/Codex 的价格,因此在添加 override 行之前,Codex 端点的模型按未知模型费率计费。
+
+#### 为决策调用定价
+
+[决策模型](#decision_modelsname可选)以它自己的名字定价:`upstream` 填这个名字,`model` 填该
+条目的 `model`(路由器的 id 也能匹配)。
+
+```toml
+[[server.spend.pricing.overrides]]
+upstream = "decide"
+model = "inception/mercury-decide:free"
+input = 0.10
+output = 0.40
+cache_read = 0.10
+cache_write = 0.10
+```
+
+没有对应的行时,按上文的未知模型费率计费。未报告 `usage` 的响应按其大小估算计费,通常会少计。
+费用记到被裁决回合的调用方名下,即使该回合由 passthrough 路由处理也是如此。只对 `2xx` 响应
+计费。如果没有任何路由器询问该模型,或 `model` 与两个 id 都不匹配,决策模型的行会记录一条警告。
 
 模型 id 在匹配前会被规范化:Claude Code 的 `[1m]` 上下文窗口提示、Bedrock 区域前缀与 `anthropic.` 命名空间、Bedrock 的 `-v<major>:<minor>` 版本后缀、日期快照后缀(`-20260217`、`@20251101`),以及 OpenRouter / Vercel AI Gateway 形式——后者会去掉 `anthropic/` 命名空间并把点号版本改为连字符,因此 `anthropic/claude-opus-4.8` 按 `claude-opus-4-8` 计价;而 `~anthropic/claude-sonnet-latest` 这类浮动别名未指定版本,仍无法计价。
 
@@ -792,13 +811,17 @@ base_threshold = 0.5
 | :-- | :-- | :-- |
 | `type` | ✅ 必填 | `llm_classifier` |
 | `mode` | ✅ 必填 | `capability` |
-| `classifier_target` | ✅ 必填 | 裁判的公开 model id。只被询问,不会被提供 |
+| `classifier_target` | ✅ 必填 | 裁判的公开 model id,或某个[决策模型](#decision_modelsname可选)的名称。只被询问,不会被提供 |
 | `strong_target` | ✅ 必填 | 裁判没有把握的任务去往的 model id |
 | `weak_target` | ✅ 必填 | 裁判认为能解决的任务去往的 model id |
-| `base_threshold` | ✅ 必填 | 仍然路由到 `weak_target` 的解决概率下限,取值范围 `(0.0, 1.0]` |
+| `base_threshold` | ✅ 聊天模型裁判必填 | 仍然路由到 `weak_target` 的解决概率下限,取值范围 `(0.0, 1.0]`。与决策模型裁判并用时会被拒绝 |
 | `threshold_step` | `0.0` | 有限且非负。对不确定的判定加一次,对不受支持的判定加两次,对未匹配的判定加 `unmatched_steps` 次(默认一次)。`base_threshold + 2 × threshold_step` 必须不超过 `1.0` |
 | `unmatched_steps` | `1` | 对未匹配的判定加几次 `threshold_step`:`0`、`1` 或 `2`。`threshold_step` 为 `0` 时不起作用 |
 | `prompt` | 内置提示词 | 替换内置的 capability 提示词。schema 作为结构化输出配置单独发送,所以提示词里不能含 `{{RESPONSE_SCHEMA}}`,也不能只有空白 |
+| `decision` | — | 仅用于决策模型裁判的 [`decision` 表](#decision-表) |
+
+使用[决策模型](#decision_modelsname可选)裁判时,`base_threshold`、`threshold_step`、
+`unmatched_steps`、`prompt` 和 `max_output_tokens` 会被拒绝。
 
 **`mode = "custom"`** —— 提示词和 JSON Schema 由你提供,再用一个 JSON Pointer 从判定里
 取出**模型分组的名字**,该分组的第一个模型来处理这一回合。`any` 和 `judge` 是保留且必填
@@ -838,7 +861,7 @@ policy = { type = "target_selector", selector = "/target" }
 | :-- | :-- | :-- |
 | `classify_trigger` | `every_request` | 裁判何时运行。`every_request` 每轮都判定,包括工具续轮。`user_turn` 在每一个新的人类用户回合判定一次,并在其间的工具调用中沿用该目标。`new_session` 只判定一次,整个会话都复用该目标 |
 | `message_hash_fallback` | `false` | 为不发送会话 id 的客户端改用第一条用户消息作为保留键。需要 `classify_trigger = "new_session"`;在其他触发器上开启会导致启动错误 |
-| `recent_turn_window` | 未设置 | 设置后,裁判额外能看到的尾部回合数。至少为 `1` |
+| `recent_turn_window` | 未设置 | 设置后,裁判额外能看到的尾部回合数。至少为 `1`。决策模型裁判总是带有窗口,未设置时为 `10` |
 | `judge_max_images` | 未设置(无上限) | 最新用户消息中裁判最多可看到的图片数。`0` 发送文本,并为每张图片放一个占位符。正数上限不会裁减图片:需要判定的回合超过上限时,不调用裁判,直接去往默认目标,结果为 `input_rejected`。classifier 形式的 [`[models.subagents]`](#modelssubagents可选) 也接受它,`escalation` 和 `composite` 不接受。见[裁判看到的图片](/zh-cn/guides/llm-classifier/#裁判看到的图片) |
 | `max_output_tokens` | `4096` | 裁判判定的完成 token 上限。至少为 `1` |
 
@@ -847,8 +870,8 @@ policy = { type = "target_selector", selector = "/target" }
 路由来源为 `classifier_fail_open`。`count_tokens` 探测从不咨询裁判。保留、预算和探测的行为
 见 [LLM 分类器指南](/zh-cn/guides/llm-classifier/#裁判何时运行)。
 
-每一个目标和每一个裁判都是普通的公开 model id,受与阶段路由器相同的一跳规则约束;裁判也
-不能解析到 **passthrough** 路由,理由与[上文](#modelsrouterclassifier可选)相同。
+除[决策模型](#decision_modelsname可选)外,每一个目标和每一个裁判都是普通的公开 model id,
+受与阶段路由器相同的一跳规则约束;聊天模型裁判也不能解析到 **passthrough** 路由,理由与[上文](#modelsrouterclassifier可选)相同。
 
 #### `mode = "escalation"`
 
@@ -938,10 +961,11 @@ confidence_threshold = 0.5
 | 键 | 默认 | 含义 |
 | :-- | :-- | :-- |
 | `type` | ✅ 必填 | `composite` |
-| `classifier.target` | ✅ 必填 | 档位裁判的公开 model id。只被询问,不会被提供 |
-| `classifier.base_threshold` | ✅ 必填 | 仍然路由到高效档位的 `p_solve` 下限,取值范围 `(0.0, 1.0]` |
+| `classifier.target` | ✅ 必填 | 档位裁判的公开 model id,或某个[决策模型](#decision_modelsname可选)的名称。只被询问,不会被提供 |
+| `classifier.base_threshold` | ✅ 聊天模型裁判必填 | 仍然路由到高效档位的 `p_solve` 下限,取值范围 `(0.0, 1.0]`。与决策模型裁判并用时会被拒绝 |
 | `classifier.classify_trigger` | ✅ 必填 | `user_turn` 在用户每次开口时重新挑一次档位,`new_session` 只挑一次并保持。`every_request` 在这里会被**拒绝** —— 每个工具步骤都调一次裁判的代价,正是这个类型要避免的 |
 | `classifier.message_hash_fallback` | `false` | 为不发送会话 id 的客户端改用第一条用户消息的哈希来保留档位 |
+| `classifier.decision` | — | 仅用于决策模型裁判的 [`decision` 表](#decision-表) |
 | `stage.capable_target` | ✅ 必填 | 强力档位 |
 | `stage.efficient_target` | ✅ 必填 | 高效档位 |
 | `stage.confidence_threshold` | ✅ 必填 | 一个决定性信号需要的佐证程度,取值范围 `(0.0, 1.0]` |
@@ -1308,6 +1332,64 @@ policy = { type = "target_selector", selector = "/target" }
 
 六个[每次调用的上限](#每次调用的上限)放在这张表上,因为发起调用的正是它。裁判受与别处
 相同的约束:一跳、不能是 passthrough 路由。
+
+## `[decision_models.<name>]`(可选)
+
+**决策模型**以固定选项中每一项的概率来回答路由器的问题。它只做裁决:从不回答回合,也不会出现在
+`/v1/models` 中。只有 [`composite`](#type--composite) 路由器的裁判和
+[`mode = "capability"` 的 `llm_classifier`](#type--llm_classifier) 的裁判可以指名它。用在
+其他任何地方都会导致配置加载失败。它如何路由、会收到什么,见
+[LLM 分类器指南](/zh-cn/guides/llm-classifier/#用决策模型做裁判)。
+
+```toml
+[decision_models.decide]
+endpoint = "https://openrouter.ai/api/v1/decisions"
+api_key_env = "DECISION_API_KEY"
+model = "inception/mercury-decide:free"
+```
+
+| 键 | 必填 | 含义 |
+| :-- | :-- | :-- |
+| `endpoint` | ✅ | 服务决策路由的完整 URL。须为 `https`,或回环主机上的 `http`,且不含 userinfo |
+| `api_key_env` | ✅ | 保存服务密钥的环境变量。每次调用时读取,并以 `Authorization: Bearer` 发送 |
+| `model` | ✅ | 发送给服务的模型名 |
+
+裁判键里写 `<name>`,带不带 `[1m]` 提示均可。名字本身不能为空,不能以 `[1m]` 结尾,也不能与
+provider 名称、`[[models]]` 的 id 或 `[[routes]]` 的 model 相同。服务必须使用 System One 格式。
+对回环 `http` 端点的调用不经过主机代理,任何调用都不跟随重定向。
+
+在[准入](/zh-cn/guides/routing/#裁判调用)时,决策模型按使用网关凭证的裁判处理。
+
+### `decision` 表
+
+在 `capability` 分类器上是 `[models.router.decision]`,在组合路由器上是
+`[models.router.classifier.decision]`。可以省略。与聊天模型裁判并用时,即使为空也会导致配置
+加载失败。
+
+| 键 | 默认 | 含义 |
+| :-- | :-- | :-- |
+| `cutoff` | `capability` 为 `0.6`,`composite` 为 `0.92` | 取 `0` 到 `1`。被比较的概率严格高于它时,该回合判为 capable |
+| `instructions` | 内置指令 | 替换默认指令 |
+| `choices` | `capable` 和 `efficient` | `{ id, description }` 数组。不能为空,id 不能重复 |
+| `apply_cutoff_to` | `capable` | 用其概率与 `cutoff` 比较的选项。必须是某个选项的 id |
+
+默认问题询问任务应当从强力模型开始,还是从高效模型开始,优先考虑整个任务的成功率,其次考虑总
+成本。自定义的 `choices` 不含 `capable` 这个 id 时,需要设置 `apply_cutoff_to`:
+
+```toml
+# 在组合路由器上,写作 [models.router.classifier.decision]。
+[models.router.decision]
+cutoff = 0.7
+instructions = "Pick the kind of model this task needs."
+apply_cutoff_to = "hard"
+choices = [
+  { id = "hard", description = "The task needs the more capable model." },
+  { id = "routine", description = "The efficient model can complete the task." },
+]
+```
+
+[每次调用的上限](#每次调用的上限)中的 `judge_timeout_ms`、`judge_max_response_bytes` 和
+`max_judge_calls` 适用于决策调用。
 
 ## `[store]`(可选)
 
