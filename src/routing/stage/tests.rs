@@ -272,6 +272,8 @@ mod consult {
         let context = StageContext {
             store,
             request,
+            prompt_bytes: 0,
+            prices: crate::gateway::spend::pricing::list_prices_for_tests(),
             headers: &headers(),
             read_only,
             now: Instant::now(),
@@ -281,7 +283,7 @@ mod consult {
             drive_prefill: Cell::new(false),
             probe: Cell::new(None),
         };
-        let decision = select(router, "claude-auto", Some(&context));
+        let decision = select(&Config::default(), router, "claude-auto", Some(&context));
         if let Some(pin) = context.pending.take() {
             store.commit(pin, context.now);
         }

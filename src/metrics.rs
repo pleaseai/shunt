@@ -961,7 +961,7 @@ pub fn record_failover(provider: &str, state: &'static str) {
 ///
 /// `tier` and `source` are closed sets (`StageTier::as_label`,
 /// `StageSource::as_label`), so the label space is the number of routers times
-/// ten, whatever the session count.
+/// eleven, whatever the session count.
 ///
 /// Called only for an admitted request. A turn rejected by inbound auth or the
 /// managed-model policy is routed but never served, and counting it would

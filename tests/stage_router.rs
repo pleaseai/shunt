@@ -35,6 +35,10 @@ use wiremock::{
 
 mod common;
 
+// Split only for the 500-line ceiling.
+#[path = "stage_router/cache_stay.rs"]
+mod cache_stay;
+
 const ROUTER_ID: &str = "claude-auto";
 const CAPABLE_UPSTREAM_MODEL: &str = "upstream-capable";
 const EFFICIENT_UPSTREAM_MODEL: &str = "upstream-efficient";

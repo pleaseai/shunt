@@ -37,7 +37,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{StageDecision, StageSource, StageTier};
+use super::{CacheCheck, StageDecision, StageSource, StageTier};
 use crate::config::StageRouterConfig;
 use crate::routing::context::RouterContext;
 use crate::routing::driven::budget::{BudgetKey, BudgetScope, JudgeBudget, Window};
@@ -45,9 +45,9 @@ use crate::routing::random::DrawState;
 use decide::{evict, fingerprint, is_live, resolve};
 use entries::{session_key, Entries, PinScope, SessionKey, StageSession};
 
-pub(crate) use history::{HistoryRecorder, ReportedUsage};
+pub(crate) use history::{HistoryRecorder, ReportedUsage, UsageRecord};
 #[cfg(test)]
-pub(crate) use history::{UsageHistory, UsageRecord, MAX_USAGE_RECORDS};
+pub(crate) use history::{UsageHistory, MAX_USAGE_RECORDS};
 
 // Re-exported only for the builds that read each cap: `tests` below (via
 // `use super::*`) reads the session cap, and `bench_support` behind the
@@ -216,6 +216,10 @@ impl StageRouterStore {
     /// released — the pin is copied out first — so scoring a long transcript
     /// never serializes other router-backed requests behind it.
     ///
+    /// `check` is set for a `cache_aware` router, and is run only when the
+    /// other gates have allowed a move. It reads the pin's usage history again
+    /// under the lock, then estimates with the lock released.
+    ///
     /// `read_only` is set for `count_tokens`, which must reach the same tier as
     /// the real turn without recording anything: Claude Code sends those probes
     /// with a history one turn behind, so a committing probe would let the probe
@@ -228,12 +232,14 @@ impl StageRouterStore {
     /// the [`PendingPin`] it earned. Nothing is written until that pin is handed
     /// to [`StageRouterStore::commit`] — see [`PendingPin`] for why the write
     /// waits for the request to be admitted.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply(
         &self,
         model: &str,
         hints: &RouterContext<'_>,
         router: &StageRouterConfig,
         estimate: impl FnOnce(bool) -> StageDecision,
+        check: Option<CacheCheck<'_>>,
         read_only: bool,
         now: Instant,
     ) -> StageApplied {
@@ -278,7 +284,11 @@ impl StageRouterStore {
         // recorded. Read before scoring because libsy's compaction override is
         // an input to the estimate, not a filter on it.
         let compacted = hints.context_compacted || pinned.is_some_and(|session| session.compacted);
-        let resolved = resolve(router, pinned, estimate(compacted));
+        let resolved = resolve(router, pinned, estimate(compacted), |from, to| {
+            check.is_some_and(|check| {
+                self.move_costs_too_much(&key, fingerprint, (from, to), &check, now)
+            })
+        });
         let (decision, changed) = (resolved.decision, resolved.changed);
 
         if read_only {
@@ -324,6 +334,42 @@ impl StageRouterStore {
         }
     }
 
+    /// Whether `check` blocks a move of the session under `key` from one tier to
+    /// the other. A session without a live pin has no history, so its move
+    /// stands.
+    fn move_costs_too_much(
+        &self,
+        key: &SessionKey,
+        fingerprint: u64,
+        (from, to): (StageTier, StageTier),
+        check: &CacheCheck<'_>,
+        now: Instant,
+    ) -> bool {
+        self.live_usage(key, fingerprint, now)
+            .is_some_and(|records| check.blocks(&records, from, to))
+    }
+
+    /// The calls recorded under a live pin, or `None` without one, or for a pin
+    /// that keeps no history.
+    fn live_usage(
+        &self,
+        key: &SessionKey,
+        fingerprint: u64,
+        now: Instant,
+    ) -> Option<Vec<UsageRecord>> {
+        let history = {
+            let entries = self
+                .entries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            entries
+                .get(key)
+                .filter(|session| is_live(session, fingerprint, now))?;
+            Arc::clone(entries.history(key)?)
+        };
+        Some(history.records())
+    }
+
     /// Write a pin [`StageRouterStore::apply`] prepared, once the request that
     /// earned it has been admitted.
     ///
@@ -350,12 +396,13 @@ impl StageRouterStore {
     /// the higher `seq`, so it wins without needing an exemption.
     ///
     /// Returns the `(from, to)` tier change this write actually made. That is
-    /// deliberately decided *here* rather than from the snapshot [`StageRouterStore::apply`] read: the lock is
-    /// released in between, so two concurrent turns of one session both read
-    /// `efficient`, both decide `capable`, and both would report a flip for a
-    /// session that moved once. Only one of them displaces an `efficient`
-    /// entry — the other finds `capable` already there, or is superseded — so
-    /// counting what the write did counts each move once.
+    /// deliberately decided *here* rather than from the snapshot
+    /// [`StageRouterStore::apply`] read: the lock is released in between, so two
+    /// concurrent turns of one session both read `efficient`, both decide
+    /// `capable`, and both would report a flip for a session that moved once.
+    /// Only one of them displaces an `efficient` entry — the other finds
+    /// `capable` already there, or is superseded — so counting what the write
+    /// did counts each move once.
     ///
     /// Also returns where the turn's response reports its usage, for a
     /// `cache_aware` router. A turn joins the history of the live entry it
@@ -476,6 +523,7 @@ impl StageRouterStore {
             &RouterContext::session(session_id),
             router,
             |_| estimate,
+            None,
             read_only,
             now,
         )
@@ -519,14 +567,7 @@ impl StageRouterStore {
         now: Instant,
     ) -> Option<Vec<UsageRecord>> {
         let key = session_key(model, hints.session_id?, hints.pin_agent_id());
-        let entries = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        entries
-            .get(&key)
-            .filter(|session| is_live(session, fingerprint(router), now))?;
-        entries.history(&key).map(|history| history.records())
+        self.live_usage(&key, fingerprint(router), now)
     }
 
     #[cfg(test)]
@@ -540,6 +581,8 @@ impl StageRouterStore {
 
 #[cfg(test)]
 mod budget_tests;
+#[cfg(test)]
+mod cache_stay_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]

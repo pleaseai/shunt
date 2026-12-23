@@ -26,11 +26,16 @@ pub(super) struct Resolved {
 
 /// Decide this turn's tier from the pin and the estimate.
 ///
-/// Three gates, in the order a turn meets them: libsy's `capable_hold_turns`
-/// window, shunt's evidence test, then shunt's dwell floor and de-escalation
-/// threshold. The hold is checked first because it is unconditional — that is
-/// what "held" means — and because a turn it covers must not consume the dwell
-/// counter twice.
+/// Four gates, in the order a turn meets them: libsy's `capable_hold_turns`
+/// window, shunt's evidence test, shunt's dwell floor and de-escalation
+/// threshold, then the `cache_aware` check. The hold is checked first because it
+/// is unconditional — that is what "held" means — and because a turn it covers
+/// must not consume the dwell counter twice.
+///
+/// `costs_too_much` is that last check for a move `(from, to)`. It is called
+/// only for a move the other gates allowed, since it is the one gate that costs
+/// anything to ask, and never for a hard signal, which moves the session
+/// whatever the move costs.
 ///
 /// libsy's own early-clear for the hold never fires here: it clears on
 /// `tests_passed`, which `signals::extract` deliberately never sets (Claude
@@ -40,6 +45,7 @@ pub(super) fn resolve(
     router: &StageRouterConfig,
     pinned: Option<StageSession>,
     estimate: StageDecision,
+    costs_too_much: impl FnOnce(StageTier, StageTier) -> bool,
 ) -> Resolved {
     let Some(session) = pinned else {
         return Resolved {
@@ -101,14 +107,10 @@ pub(super) fn resolve(
         return stay;
     }
 
-    match session.tier {
+    let allowed = match session.tier {
         // Up is the cheap direction: a turn the efficient tier cannot serve
         // costs more than the forfeited cache prefix. No dwell requirement.
-        StageTier::Efficient => Resolved {
-            decision: estimate,
-            changed: true,
-            capable_hold_remaining: opened_hold(router, estimate),
-        },
+        StageTier::Efficient => true,
         // Down is the expensive direction, and must clear both gates.
         StageTier::Capable => {
             // Every source `is_signal_evidence` admits now reports a
@@ -122,16 +124,27 @@ pub(super) fn resolve(
             let convincing = estimate
                 .confidence
                 .is_some_and(|confidence| confidence >= router.deescalate_threshold());
-            if session.dwell_turns >= router.min_dwell_turns && convincing {
-                Resolved {
-                    decision: estimate,
-                    changed: true,
-                    capable_hold_remaining: 0,
-                }
-            } else {
-                stay
-            }
+            session.dwell_turns >= router.min_dwell_turns && convincing
         }
+    };
+    if !allowed {
+        return stay;
+    }
+    let forced = estimate.source == StageSource::Scorer(DecisionSource::Override);
+    if !forced && costs_too_much(session.tier, estimate.tier) {
+        return Resolved {
+            decision: StageDecision {
+                source: StageSource::CacheStay,
+                ..held
+            },
+            ..stay
+        };
+    }
+    Resolved {
+        decision: estimate,
+        changed: true,
+        // Nothing on a move down: only the capable tier is held.
+        capable_hold_remaining: opened_hold(router, estimate),
     }
 }
 
@@ -204,10 +217,10 @@ pub(super) fn is_live(session: &StageSession, fingerprint: u64, now: Instant) ->
 ///
 /// `f64` is hashed through `to_bits` because it is not `Hash`, and the
 /// *effective* de-escalation threshold and cache penalty limit are hashed
-/// rather than the `Option`s so that omitting the key and writing its default are the same table. Comparisons
-/// only ever happen inside one process against one other fingerprint, so
-/// `DefaultHasher` not being stable across Rust versions does not matter — the
-/// store is never persisted.
+/// rather than the `Option`s so that omitting the key and writing its default
+/// are the same table. Comparisons only ever happen inside one process against
+/// one other fingerprint, so `DefaultHasher` not being stable across Rust
+/// versions does not matter — the store is never persisted.
 pub(super) fn fingerprint(router: &StageRouterConfig) -> u64 {
     // Destructured rather than dotted, so a key added to the table later fails
     // to compile here instead of silently letting stale pins outlive it.

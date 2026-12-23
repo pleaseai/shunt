@@ -250,5 +250,13 @@ fn scale_femto_usd(value: u64, ppb: u32) -> u64 {
     u64::try_from(scaled).unwrap_or(u64::MAX)
 }
 
+/// List prices, for tests that must name a table but price nothing with it.
+#[cfg(test)]
+pub(crate) fn list_prices_for_tests() -> &'static PriceTable {
+    static PRICES: std::sync::LazyLock<PriceTable> =
+        std::sync::LazyLock::new(|| PriceTable::from_config(None));
+    &PRICES
+}
+
 #[cfg(test)]
 mod tests;

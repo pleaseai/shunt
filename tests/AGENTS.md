@@ -53,8 +53,8 @@
   - `tests/multi_account/` — `multi_account` and every `<provider>_multi_account`.
 - Every other `tests/*.rs` file is a standalone binary. The other directories
   under `tests/` (`common/`, `judge_harness/`, `store_boot/`, `buffer_replay/`,
-  `driven_lane/`, `response_coding_support/`) have no `main.rs`: they are
-  support modules, not binaries.
+  `driven_lane/`, `response_coding_support/`, `stage_router/`) have no
+  `main.rs`: they are support modules, not binaries.
 - A new test file joins the matching group: put it in the group's directory and
   add `mod <name>;` to its `main.rs`. Make it a standalone `tests/*.rs` file
   only when it needs process-global state of its own (`antigravity_process.rs`

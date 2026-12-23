@@ -55,7 +55,7 @@ fn pending(
     now: Instant,
 ) -> PendingPin {
     store
-        .apply(MODEL, hints, router, |_| estimate, false, now)
+        .apply(MODEL, hints, router, |_| estimate, None, false, now)
         .pin
         .expect("a session turn earns a pin")
 }

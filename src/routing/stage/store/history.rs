@@ -54,7 +54,7 @@ impl UsageHistory {
         records.push(record);
     }
 
-    #[cfg(test)]
+    /// A copy, oldest first, so a reader holds no lock while it works.
     pub(crate) fn records(&self) -> Vec<UsageRecord> {
         self.0
             .lock()

@@ -128,6 +128,8 @@ async fn forward_admitted(
     let stage = routing::stage::StageContext {
         store: &state.stage_router,
         request: body.json(),
+        prompt_bytes,
+        prices: &state.spend_prices,
         headers,
         // A count_tokens probe must reach the same tier as the turn it is
         // measuring without recording it: Claude Code sends those with a history

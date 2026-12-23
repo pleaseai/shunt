@@ -38,6 +38,7 @@ pub use crate::routing::prefill::messages_from_body;
 
 use crate::config::{Config, StageRouterConfig, ToolSemanticsConfig};
 use crate::error::ShuntError;
+use crate::gateway::spend::pricing::PriceTable;
 use crate::routing::context::RouterContext;
 use crate::routing::stage::store::{
     MAX_TRACKED_CHILD_PINS as CHILD_CAP, MAX_TRACKED_SESSIONS as STORE_CAP,
@@ -124,6 +125,7 @@ impl StageStore {
             &hints,
             router,
             |compacted| stage::decide(router, None, compacted),
+            None,
             false,
             now,
         );
@@ -150,9 +152,21 @@ pub fn resolve_chain(
     read_only: bool,
     now: Instant,
 ) -> Result<Vec<Route>, ShuntError> {
+    // List prices without `[server.spend]`, and then nothing to allocate.
+    let prices = PriceTable::from_config(
+        config
+            .server
+            .spend
+            .as_ref()
+            .and_then(|spend| spend.pricing.as_ref()),
+    );
     let stage = StageContext {
         store: &store.0,
         request,
+        // This request was never bytes. Only a `cache_aware` router reads the
+        // size, and zero gives it no estimate.
+        prompt_bytes: 0,
+        prices: &prices,
         headers,
         read_only,
         now,

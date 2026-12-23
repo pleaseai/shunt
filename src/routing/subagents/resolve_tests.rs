@@ -140,6 +140,8 @@ fn context<'a>(
     StageContext {
         store,
         request,
+        prompt_bytes: 0,
+        prices: crate::gateway::spend::pricing::list_prices_for_tests(),
         headers,
         read_only: false,
         now: Instant::now(),

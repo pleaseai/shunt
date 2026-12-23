@@ -210,7 +210,7 @@ fn resolve_chain(config: &Config, model: &str, stage: Option<&StageContext<'_>>)
                         let stage_config = router
                             .stage()
                             .expect("stage and auto both carry a stage table");
-                        let decision = stage::select(stage_config, model, stage);
+                        let decision = stage::select(config, stage_config, model, stage);
                         (
                             decision.tier.target(stage_config),
                             RouteSource::Stage(decision.tier, decision.source),
@@ -1025,6 +1025,8 @@ mod stage_router_tests {
         let context = StageContext {
             store: &store,
             request: &request,
+            prompt_bytes: 0,
+            prices: crate::gateway::spend::pricing::list_prices_for_tests(),
             headers: &session_headers(),
             read_only: false,
             now: Instant::now(),
@@ -1060,6 +1062,8 @@ mod stage_router_tests {
         let context = StageContext {
             store: &store,
             request: &request,
+            prompt_bytes: 0,
+            prices: crate::gateway::spend::pricing::list_prices_for_tests(),
             headers: &axum::http::HeaderMap::new(),
             read_only: false,
             now: Instant::now(),
@@ -1115,6 +1119,8 @@ mod stage_router_tests {
         let context = StageContext {
             store: &store,
             request: &request,
+            prompt_bytes: 0,
+            prices: crate::gateway::spend::pricing::list_prices_for_tests(),
             headers: &session_headers(),
             read_only: false,
             now: Instant::now(),
@@ -1161,6 +1167,8 @@ mod stage_router_tests {
         let context = StageContext {
             store: &store,
             request: &request,
+            prompt_bytes: 0,
+            prices: crate::gateway::spend::pricing::list_prices_for_tests(),
             headers: &session_headers(),
             read_only: false,
             now: Instant::now(),
@@ -1296,6 +1304,8 @@ mod stage_router_tests {
         StageContext {
             store,
             request,
+            prompt_bytes: 0,
+            prices: crate::gateway::spend::pricing::list_prices_for_tests(),
             headers,
             read_only: false,
             now: Instant::now(),

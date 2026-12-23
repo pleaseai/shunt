@@ -61,7 +61,7 @@ fn apply(
     estimate: StageDecision,
     now: Instant,
 ) -> StageApplied {
-    store.apply(MODEL, hints, router, |_| estimate, false, now)
+    store.apply(MODEL, hints, router, |_| estimate, None, false, now)
 }
 
 /// Reserve one call for the turn `applied` describes.

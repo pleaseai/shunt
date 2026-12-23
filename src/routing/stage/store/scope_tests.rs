@@ -119,7 +119,7 @@ fn turn(
     estimate: StageDecision,
     now: Instant,
 ) -> StageDecision {
-    let applied = store.apply(MODEL, hints, &router(), |_| estimate, false, now);
+    let applied = store.apply(MODEL, hints, &router(), |_| estimate, None, false, now);
     if let Some(pin) = applied.pin {
         store.commit(pin, now);
     }
@@ -143,6 +143,7 @@ fn turn_reads_compacted(
             seen = Some(compacted);
             efficient()
         },
+        None,
         read_only,
         now,
     );
@@ -387,6 +388,7 @@ fn a_compacted_turn_escalates_and_the_next_turn_still_reads_compacted() {
                 confidence: Some(1.0),
             }
         },
+        None,
         false,
         now,
     );
@@ -506,10 +508,19 @@ fn a_racing_ordinary_turn_does_not_clear_the_latch() {
         &compacted_turn,
         &router(),
         |_| efficient(),
+        None,
         false,
         now,
     );
-    let ordinary = store.apply(MODEL, &parent(), &router(), |_| efficient(), false, now);
+    let ordinary = store.apply(
+        MODEL,
+        &parent(),
+        &router(),
+        |_| efficient(),
+        None,
+        false,
+        now,
+    );
 
     store.commit(compacted.pin.expect("the compacted turn pins"), now);
     store.commit(ordinary.pin.expect("the ordinary turn pins"), now);
@@ -541,10 +552,19 @@ fn a_superseded_compacted_turn_still_latches() {
         &compacted_turn,
         &router(),
         |_| efficient(),
+        None,
         false,
         now,
     );
-    let ordinary = store.apply(MODEL, &parent(), &router(), |_| efficient(), false, now);
+    let ordinary = store.apply(
+        MODEL,
+        &parent(),
+        &router(),
+        |_| efficient(),
+        None,
+        false,
+        now,
+    );
 
     // The later decision commits first, so the compacted one is superseded.
     store.commit(ordinary.pin.expect("the ordinary turn pins"), now);
@@ -576,12 +596,28 @@ fn an_inherited_latch_does_not_outlive_the_ttl() {
     // The real compaction, and a turn that inherits its latch without ever
     // seeing the header.
     turn_reads_compacted(&store, &compacted_turn, false, start);
-    let stalled = store.apply(MODEL, &parent(), &router(), |_| efficient(), false, start);
+    let stalled = store.apply(
+        MODEL,
+        &parent(),
+        &router(),
+        |_| efficient(),
+        None,
+        false,
+        start,
+    );
 
     // The pin expires while that turn is still between `apply` and `commit`,
     // and a later turn rebuilds the entry from scratch.
     let expired = start + Duration::from_secs(router().session_ttl_seconds + 1);
-    let resumed = store.apply(MODEL, &parent(), &router(), |_| efficient(), false, expired);
+    let resumed = store.apply(
+        MODEL,
+        &parent(),
+        &router(),
+        |_| efficient(),
+        None,
+        false,
+        expired,
+    );
     store.commit(resumed.pin.expect("the resumed turn pins"), expired);
 
     // Now the stalled turn lands, superseded by the entry built after expiry.
