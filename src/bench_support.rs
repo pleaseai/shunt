@@ -129,7 +129,7 @@ impl StageStore {
         );
         applied
             .pin
-            .is_some_and(|pin| self.0.commit(pin, now).is_some())
+            .is_some_and(|pin| self.0.commit(pin, now).flip.is_some())
     }
 }
 

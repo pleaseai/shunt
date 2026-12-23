@@ -207,7 +207,7 @@ pub(super) async fn finish(
                     // Unmetered here: a gated turn is billed at its capture
                     // (issue #728, T004), which also covers a captured turn
                     // that is discarded rather than replayed.
-                    spend: None,
+                    taps: crate::stream_metrics::UsageTaps::default(),
                 },
                 attribution,
                 started_at,
@@ -271,7 +271,7 @@ pub(crate) async fn committed_stream(
             // Stamped when the verdict is known, as on every gated turn.
             router_stamp: None,
             observe_stream: false,
-            spend: None,
+            taps: crate::stream_metrics::UsageTaps::default(),
         },
     )
     .await;

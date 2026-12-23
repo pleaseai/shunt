@@ -21,14 +21,18 @@
 //! compaction latch ([`entries::StageSession::compacted`]), which is the one
 //! thing a pin holds that is read *before* the turn is scored rather than
 //! after.
+//!
+//! A pin of a `cache_aware` router also owns the usage of the calls it served
+//! ([`history`]), which lives and dies with it.
 
 mod decide;
 mod entries;
+mod history;
 
 use std::{
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex,
+        Arc, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -40,6 +44,10 @@ use crate::routing::driven::budget::{BudgetKey, BudgetScope, JudgeBudget, Window
 use crate::routing::random::DrawState;
 use decide::{evict, fingerprint, is_live, resolve};
 use entries::{session_key, Entries, PinScope, SessionKey, StageSession};
+
+pub(crate) use history::{HistoryRecorder, ReportedUsage};
+#[cfg(test)]
+pub(crate) use history::{UsageHistory, UsageRecord, MAX_USAGE_RECORDS};
 
 // Re-exported only for the builds that read each cap: `tests` below (via
 // `use super::*`) reads the session cap, and `bench_support` behind the
@@ -80,6 +88,9 @@ pub(crate) struct PendingPin {
     /// charged and kept in [`StageRouterStore::try_charge_judge`]'s table,
     /// never on the pin.
     budget: Option<StageBudget>,
+    /// Whether the router that decided this turn is `cache_aware`, and so
+    /// whether the pin keeps a usage history.
+    cache_aware: bool,
 }
 
 impl PendingPin {
@@ -117,6 +128,17 @@ impl StageBudget {
     fn window(self, now: Instant) -> Window {
         Window { now, ttl: self.ttl }
     }
+}
+
+/// What one [`StageRouterStore::commit`] did.
+#[derive(Debug, Default)]
+pub(crate) struct Committed {
+    /// The `(from, to)` tier change the write made, or `None` when it made
+    /// none.
+    pub flip: Option<(StageTier, StageTier)>,
+    /// Where this turn's response reports its usage. `None` for a router
+    /// without `cache_aware`, and for a turn that left the session no live pin.
+    pub history: Option<HistoryRecorder>,
 }
 
 /// What one [`StageRouterStore::apply`] call decided, and what it displaced.
@@ -287,6 +309,7 @@ impl StageRouterStore {
                 key,
                 observed_compaction: hints.context_compacted,
                 budget,
+                cache_aware: router.cache_aware,
                 session: StageSession {
                     seq,
                     tier: decision.tier,
@@ -326,15 +349,20 @@ impl StageRouterStore {
     /// carve-out was for: a request decided under the new table necessarily has
     /// the higher `seq`, so it wins without needing an exemption.
     ///
-    /// Returns the `(from, to)` tier change this write actually made, and
-    /// `None` when it made none. That is deliberately decided *here* rather
-    /// than from the snapshot [`StageRouterStore::apply`] read: the lock is
+    /// Returns the `(from, to)` tier change this write actually made. That is
+    /// deliberately decided *here* rather than from the snapshot [`StageRouterStore::apply`] read: the lock is
     /// released in between, so two concurrent turns of one session both read
     /// `efficient`, both decide `capable`, and both would report a flip for a
     /// session that moved once. Only one of them displaces an `efficient`
     /// entry — the other finds `capable` already there, or is superseded — so
     /// counting what the write did counts each move once.
-    pub(crate) fn commit(&self, pin: PendingPin, now: Instant) -> Option<(StageTier, StageTier)> {
+    ///
+    /// Also returns where the turn's response reports its usage, for a
+    /// `cache_aware` router. A turn joins the history of the live entry it
+    /// finds, so two concurrent first turns share one and a turn that lost the
+    /// `seq` race still counts for the session it was served in. A new history
+    /// starts only with a new pin.
+    pub(crate) fn commit(&self, pin: PendingPin, now: Instant) -> Committed {
         // The turn was served, so its session is alive whether or not its pin
         // survives the `seq` race below. Refreshed first, under the budget's own
         // lock, so the two locks are never held together.
@@ -352,6 +380,9 @@ impl StageRouterStore {
         // the filter a resumed session would report a flip away from a tier no
         // request could have been served at.
         let live = current.filter(|current| is_live(current, pin.session.fingerprint, now));
+        let joined = live
+            .filter(|_| pin.cache_aware)
+            .and_then(|_| entries.history(&pin.key).cloned());
         let superseded = current.is_some_and(|current| current.seq > pin.session.seq);
         if superseded {
             // The tier this turn decided is stale, but the compaction flag it
@@ -370,7 +401,10 @@ impl StageRouterStore {
             if pin.observed_compaction && live.is_some() {
                 entries.latch_compacted(&pin.key);
             }
-            return None;
+            return Committed {
+                flip: None,
+                history: joined.map(|history| HistoryRecorder::new(&history, pin.session.tier)),
+            };
         }
         let previous = live.map(|current| current.tier);
         let mut session = pin.session;
@@ -382,11 +416,18 @@ impl StageRouterStore {
         // ways out — TTL expiry and a table reload — both make `live` `None`.
         session.compacted |= live.is_some_and(|live| live.compacted);
         let scope = PinScope::of(&pin.key);
-        entries.insert(pin.key, session);
+        let history = joined.or_else(|| pin.cache_aware.then(Arc::default));
+        let recorder = history
+            .as_ref()
+            .map(|history| HistoryRecorder::new(history, session.tier));
+        entries.insert(pin.key, session, history);
         evict(&mut entries, scope, now);
-        previous
-            .filter(|previous| *previous != session.tier)
-            .map(|previous| (previous, session.tier))
+        Committed {
+            flip: previous
+                .filter(|previous| *previous != session.tier)
+                .map(|previous| (previous, session.tier)),
+            history: recorder,
+        }
     }
 
     /// Reserve one judge call against `max` for the turn that holds `budget`,
@@ -466,6 +507,28 @@ impl StageRouterStore {
         self.judge_budget.used_at(&budget.key, now)
     }
 
+    /// The usage recorded for one session, read as the next turn of `router`
+    /// would: `None` when that turn would find no live pin, or a pin that keeps
+    /// no history.
+    #[cfg(test)]
+    pub(crate) fn recorded_usage(
+        &self,
+        model: &str,
+        hints: &RouterContext<'_>,
+        router: &StageRouterConfig,
+        now: Instant,
+    ) -> Option<Vec<UsageRecord>> {
+        let key = session_key(model, hints.session_id?, hints.pin_agent_id());
+        let entries = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        entries
+            .get(&key)
+            .filter(|session| is_live(session, fingerprint(router), now))?;
+        entries.history(&key).map(|history| history.records())
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.entries
@@ -477,6 +540,8 @@ impl StageRouterStore {
 
 #[cfg(test)]
 mod budget_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod scope_tests;
 #[cfg(test)]

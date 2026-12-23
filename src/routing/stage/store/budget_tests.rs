@@ -128,7 +128,9 @@ fn a_superseded_commit_does_not_refund_its_call() {
 
     store.commit(newer.pin.expect("the newer turn earns a pin"), start);
     assert_eq!(
-        store.commit(older.pin.expect("the older turn earns a pin"), start),
+        store
+            .commit(older.pin.expect("the older turn earns a pin"), start)
+            .flip,
         None,
         "the older pin lost the race"
     );
@@ -171,12 +173,12 @@ fn a_reservation_publishes_no_tier() {
     );
 
     assert_eq!(
-        store.commit(reserving.pin.expect("a pin"), start),
+        store.commit(reserving.pin.expect("a pin"), start).flip,
         None,
         "the session's first pin displaced nothing"
     );
     assert_eq!(
-        store.commit(concurrent.pin.expect("a pin"), start),
+        store.commit(concurrent.pin.expect("a pin"), start).flip,
         Some((StageTier::Capable, StageTier::Efficient)),
         "the one real move is the committed one"
     );

@@ -85,6 +85,9 @@ async fn forward_admitted(
             .to_string(),
             response,
         })?;
+    // The prompt size a `cache_aware` router keeps beside a call's token counts:
+    // the bytes as received, before anything below rewrites the body.
+    let prompt_bytes = body.len();
     let mut body = crate::request::RequestBody::parse(body.to_vec())
         .map_err(routing::invalid_routing_request)
         .map_err(|error| ForwardError {
@@ -451,7 +454,12 @@ async fn forward_admitted(
     // flip counter must count: two concurrent turns of one session decide
     // against the same snapshot, so a flip derived from that snapshot would be
     // counted twice for a session that moved once.
-    let stage_flip = pending.and_then(|pin| state.stage_router.commit(pin, started_at));
+    let routing::stage::store::Committed {
+        flip: stage_flip,
+        history,
+    } = pending
+        .map(|pin| state.stage_router.commit(pin, started_at))
+        .unwrap_or_default();
     if let Some(outcome) = &router_outcome {
         // `outcome.model`, not `requested_model`: the router was matched on the
         // id with any `[1m]` hint stripped, and the session was keyed on it too,
@@ -510,6 +518,12 @@ async fn forward_admitted(
         source: outcome.source.as_label(),
     });
 
+    // The tier's own first upstream, read before a skip window can drop it: an
+    // answer from any other one says nothing about the tier's cache. `None` for
+    // every request without a `cache_aware` stage router's pin.
+    let history = history.zip(routes.first()).map(|(recorder, first)| {
+        crate::stream_metrics::HistoryTap::new(recorder, prompt_bytes, first)
+    });
     // The route list is final here, so an upstream inside a refusal skip
     // window drops out once, before either chain shape is built (#817).
     let mut base_headers = base_headers;
@@ -530,9 +544,12 @@ async fn forward_admitted(
         .await;
     }
 
-    // The served-response spend hook: `None` when nothing is metered. Built
-    // after the `count_tokens` return above, which is never metered.
-    let spend = crate::stream_metrics::SpendTap::for_request(&state, inbound.spend_principal());
+    // The served-response usage hook: empty when nothing is metered or
+    // recorded. Built after the `count_tokens` return above, which is neither.
+    let taps = crate::stream_metrics::UsageTaps {
+        spend: crate::stream_metrics::SpendTap::for_request(&state, inbound.spend_principal()),
+        history,
+    };
 
     // Kept in `forward` rather than moved into `chain`: the committed streaming
     // chain races its attempts and returns its own response, so it is a
@@ -553,7 +570,7 @@ async fn forward_admitted(
                 started_at,
                 router_stamp: owned_router_stamp,
                 observe_stream: true,
-                spend,
+                taps,
             },
         )
         .await;
@@ -574,16 +591,14 @@ async fn forward_admitted(
         response_bounds: crate::adapters::ResponseBounds::default(),
     };
     let success = chain::run_chain(chain).await?;
-    if let Some(tap) = &spend {
-        tap.set_target(&success.target);
-    }
+    taps.set_target(&success.target);
     Ok(observe_response(
         success.status,
         success.response,
         ServedBy {
             provider: success.target.provider,
             model: success.target.model,
-            spend,
+            taps,
         },
         attribution,
         started_at,
@@ -810,13 +825,13 @@ async fn dispatch(
     }
 }
 
-/// The upstream a response is attributed to, and the spend hook that bills it.
+/// The upstream a response is attributed to, and the usage hook that reads it.
 pub(super) struct ServedBy {
     pub(super) provider: String,
     pub(super) model: String,
-    /// Already pointed at the serving upstream; `None` leaves the response
-    /// unmetered here.
-    pub(super) spend: Option<crate::stream_metrics::SpendTap>,
+    /// Already pointed at the serving upstream; empty leaves the response
+    /// unmetered and unrecorded here.
+    pub(super) taps: crate::stream_metrics::UsageTaps,
 }
 
 async fn observe_response(
@@ -839,7 +854,7 @@ async fn observe_response(
         std::sync::Arc::new(std::sync::Mutex::new(served.model)),
         attribution,
         started_at,
-        served.spend,
+        served.taps,
     );
     (status, response)
 }
@@ -1257,6 +1272,9 @@ mod tests;
 
 #[cfg(test)]
 mod gated_tests;
+
+#[cfg(test)]
+mod cache_history_tests;
 
 #[cfg(all(test, feature = "prefill-router"))]
 mod prefill_tests;

@@ -205,7 +205,7 @@ fn later_usage_replaces_earlier_and_web_searches_are_counted() {
 #[test]
 fn settle_records_once_on_the_principal_and_only_for_success() {
     let spend = stream_spend(&[start(1000, 1), delta(200)]);
-    let tap = spend.tap.clone();
+    let tap = spend.taps.spend.clone().expect("the stream is billed");
     spend.settle(StatusCode::OK);
     let expected = priced(Usage {
         input_tokens: 1000,
@@ -216,7 +216,7 @@ fn settle_records_once_on_the_principal_and_only_for_success() {
     assert_eq!(spent(&tap), expected);
 
     let failed = StreamSpend {
-        tap: tap.clone(),
+        taps: tap.clone().into(),
         ..stream_spend(&[start(1000, 1), delta(200)])
     };
     failed.settle(StatusCode::INTERNAL_SERVER_ERROR);
