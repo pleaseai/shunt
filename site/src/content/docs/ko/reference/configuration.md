@@ -814,9 +814,11 @@ strong_target = "claude-opus-4-8"
 weak_target = "claude-sonnet-4-6"
 base_threshold = 0.5
 # threshold_step = 0.0
+# unmatched_steps = 1
 # classify_trigger = "every_request"
 # message_hash_fallback = false
 # recent_turn_window = 3
+# judge_max_images = 0          # unset: no limit
 # max_output_tokens = 4096
 # prompt = "…"
 ```
@@ -830,6 +832,7 @@ base_threshold = 0.5
 | `weak_target` | ✅ 필수 | 판정 모델이 풀 수 있다고 본 작업이 갈 model id |
 | `base_threshold` | ✅ 필수 | 그래도 `weak_target`으로 보내는 해결 확률의 하한. `(0.0, 1.0]` 범위 |
 | `threshold_step` | `0.0` | 유한하고 0 이상. 불확실하거나 매칭되지 않은 판정에는 한 번, 지원되지 않는 판정에는 두 번 더해집니다. `base_threshold + 2 × threshold_step`이 `1.0` 이하여야 합니다 |
+| `unmatched_steps` | `1` | 매칭되지 않은 판정에 `threshold_step`을 더하는 횟수. `0`, `1`, `2` 중 하나. `threshold_step`이 `0`이면 효과가 없습니다 |
 | `prompt` | 패키지 프롬프트 | 패키지 capability 프롬프트를 대체합니다. 스키마는 구조화 출력 설정으로 따로 보내므로 프롬프트에 `{{RESPONSE_SCHEMA}}`가 들어가면 안 되고, 공백만으로 이루어져도 안 됩니다 |
 
 **`mode = "custom"`** — 프롬프트와 JSON 스키마를 직접 주고, JSON Pointer가 판정에서
@@ -872,9 +875,11 @@ policy = { type = "target_selector", selector = "/target" }
 | `classify_trigger` | `every_request` | 판정 모델을 언제 부를지. `every_request`는 도구 연속 턴까지 포함해 모든 턴을 판정합니다. `user_turn`은 새 사람 턴마다 판정하고 그 사이의 도구 호출 동안 그 타깃을 유지합니다. `new_session`은 한 번만 판정하고 세션 내내 그 타깃을 다시 씁니다 |
 | `message_hash_fallback` | `false` | 세션 id를 보내지 않는 클라이언트를 위해 첫 사용자 메시지로 유지 키를 잡습니다. `classify_trigger = "new_session"`이 필요하며, 다른 트리거에서 켜면 시작 오류입니다 |
 | `recent_turn_window` | 설정 없음 | 설정하면 판정 모델이 추가로 보는 최근 턴 수. 최소 `1` |
+| `judge_max_images` | 설정 없음(한도 없음) | 최신 사용자 메시지의 이미지 가운데 판정 모델이 볼 수 있는 개수. `0`이면 텍스트와 이미지별 자리 표시자를 보냅니다. 양수 한도는 이미지를 잘라 내지 않습니다. 판정할 턴이 한도를 넘으면 판정 호출 없이 기본 타깃으로 가고 결과는 `input_rejected`입니다. classifier 형태의 [`[models.subagents]`](#modelssubagents-선택)에서도 쓸 수 있고, `escalation`과 `composite`에서는 쓸 수 없습니다. [판정 모델이 보는 이미지](/ko/guides/llm-classifier/#판정-모델이-보는-이미지) 참고 |
 | `max_output_tokens` | `4096` | 판정 응답의 완성 토큰 상한. 최소 `1` |
 
-판정 호출이 어떤 식으로든 실패하거나 `max_judge_calls`가 거부하면, 턴은 알고리즘의 기본값 —
+판정 호출이 어떤 식으로든 실패하거나, `max_judge_calls`가 거부하거나, 턴이
+`judge_max_images`를 넘으면, 턴은 알고리즘의 기본값 —
 `capability` 모드는 `strong_target`, `custom` 모드는 `default_target` 그룹의 첫 모델 — 으로
 가고 라우트 소스는 `classifier_fail_open`입니다. `count_tokens` 프로브는 판정 모델을 부르지
 않습니다. 유지 상태와 예산, 프로브가 어떻게 동작하는지는

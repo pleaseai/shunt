@@ -130,6 +130,11 @@ authenticate is refused with zero judge calls. A `count_tokens` probe makes none
 either: it answers from the child's `(session, agent)` assignment when it has one,
 else from `default_target`'s first model.
 
+`judge_max_images` (unset by default, so no limit) limits the images the judge sees, as
+in the `custom` mode. A delegated turn over a positive limit goes to `default_target`'s
+first model without a judge call, and the child's next turn asks the judge again. See
+[Images the judge sees](/guides/llm-classifier/#images-the-judge-sees).
+
 ## What the client sees
 
 A diverted turn carries `x-gateway-routed-model` (the target) and

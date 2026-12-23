@@ -115,6 +115,10 @@ policy = { type = "target_selector", selector = "/target" }
 会被拒绝,且一次裁判调用都不会发出。`count_tokens` 探测同样不会发出裁判调用:该子任务有
 (会话, agent) 分配时就由该分配作答,否则由 `default_target` 分组的第一个模型作答。
 
+`judge_max_images`(默认未设置,即无上限)与 `custom` 模式一样,限制裁判看到的图片数。超过正数
+上限的被委派回合不调用裁判,直接去往 `default_target` 分组的第一个模型,该子任务的下一轮会再次
+询问裁判。见[裁判看到的图片](/zh-cn/guides/llm-classifier/#裁判看到的图片)。
+
 ## 客户端看到什么
 
 被分流的一轮会带上 `x-gateway-routed-model`(目标)和 `x-gateway-route-source` —— 命中

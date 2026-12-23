@@ -44,13 +44,13 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Tasks
 
-- [ ] T001 Let a capability classifier set `unmatched_steps` (file: src/config/router/classifier.rs) [FR-1, FR-6, NFR-1, AC-001, AC-002, AC-010, AC-011]
+- [x] T001 Let a capability classifier set `unmatched_steps` (file: src/config/router/classifier.rs) [FR-1, FR-6, NFR-1, AC-001, AC-002, AC-010, AC-011]
   Validation: with a threshold step set, one unmatched verdict between the one-step and two-step bars goes to the weak target when the key is absent and to the strong target when it is 2; 3 is refused at load with a message naming the key; the key on a custom, escalation, composite, or subagents table is refused at load; a config without the key is written back without it.
   Method: `cargo test --lib config::` and `cargo test --test driven_lane`
-- [ ] T002 Let the capability, custom, and subagents classifiers set `judge_max_images` (file: src/routing/driven/build.rs) [FR-2, FR-3, FR-4, FR-5, FR-6, NFR-1, NFR-2, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-012]
+- [x] T002 Let the capability, custom, and subagents classifiers set `judge_max_images` (file: src/routing/driven/build.rs) [FR-2, FR-3, FR-4, FR-5, FR-6, NFR-1, NFR-2, AC-003, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-012]
   Validation: at 0 the judge gets the text and a placeholder, the turn follows the verdict, and the answering model gets the original image; at exactly the limit the judge gets every image; over it no judge call is made, the turn is served by `strong_target` or by `default_target`'s first model with source `classifier_fail_open` and outcome `input_rejected`, no judge allowance is spent, and a `new_session` session is judged on its next turn within the limit; an image inside a tool result does not count; the key on an escalation or composite table is refused at load; a config without the key is written back without it.
   Method: `cargo test --lib config::`, `cargo test --lib routing::driven`, and `cargo test --test driven_lane`
-- [ ] T003 Document both keys and the new outcome (depends on T001) (depends on T002) (file: site/src/content/docs/guides/llm-classifier.mdx) [FR-7, AC-013, AC-014, AC-015]
+- [x] T003 Document both keys and the new outcome (depends on T001) (depends on T002) (file: site/src/content/docs/guides/llm-classifier.mdx) [FR-7, AC-013, AC-014, AC-015]
   Validation: the classifier guide, configuration reference, subagents guide, and metrics guide, each with its ko, ja, and zh-cn copy, and the routing design notes state the keys, their defaults, AC-013 to AC-015, every behavior the spec's Assumptions section says is documented, why composite takes neither key, and the `input_rejected` outcome.
   Method: `bun run build` in `site/`, then search every listed page for `judge_max_images` or `input_rejected`
 
@@ -74,10 +74,10 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Verification
 
-- [ ] `cargo fmt --all --check`
-- [ ] `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features --workspace`, both with `PYO3_PYTHON` set
-- [ ] One live run against loopback mocks, `shunt check` included: a turn at 0, a turn over a limit of 1, and the same turns with the keys absent
-- [ ] No test failures beyond the two in `tests/responses_chain_stream.rs` already tracked in #614
+- [x] `cargo fmt --all --check`
+- [x] `cargo clippy --all-targets --all-features -- -D warnings` and `cargo test --all-features --workspace`, both with `PYO3_PYTHON` set
+- [x] One live run against loopback mocks, `shunt check` included: a turn at 0, a turn over a limit of 1, and the same turns with the keys absent
+- [x] No test failures beyond the two in `tests/responses_chain_stream.rs` already tracked in #614
 
 ## Review Focus
 
@@ -85,13 +85,19 @@ The spec's Out of Scope list applies. Considered and not built:
 
 ## Progress
 
-- [ ] T001
-- [ ] T002
-- [ ] T003
+- [x] (2026-12-23 18:22 KST) T001
+  Evidence: `cargo test --all-features --lib -- config:: routing::driven` → 535 passed; `cargo test --all-features --test driven_lane` → 32 passed; hard-coding the default step in build.rs turned `unmatched_steps_moves_the_bar_for_an_unmatched_verdict` red; live, one 0.75 unmatched verdict went to weak without the key and to strong at 2, and `shunt check` refused 3 naming the key
+- [x] (2026-12-23 18:22 KST) T002
+  Evidence: same two test runs; dropping the pass-through or the outcome label turned 4 of the 7 `judge_options` tests red; live in JSON and stream, 0 sent the judge `[image omitted]` twice while the answering model got both images, and two images at a limit of 1 went to strong with no judge call and outcome `input_rejected`
+- [x] (2026-12-23 18:34 KST) T003
+  Evidence: `bun run build` in `site/` → 225 pages, exit 0; the 16 listed pages mention `judge_max_images` or `input_rejected`; 44 links into the new and overlay sections resolve
 
 ## Decision Log
 
 - 2026-12-23: Composite takes neither key. Over the image limit it would drop the session's held tier and skip the scorer.
 - 2026-12-23: The subagents overlay takes `judge_max_images`, because it shares the custom classifier's construction.
+- 2026-12-23: T001 and T002 landed in one commit, because they change the same files and share a test module.
 
 ## Surprises & Discoveries
+
+- With `recent_turn_window` set, images in other messages inside the window, tool results included, still reach the judge at `judge_max_images = 0`. The spec named only the opening message; the guide now says both.
