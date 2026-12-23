@@ -69,7 +69,7 @@ async fn forward_admitted(
 ) -> Result<(StatusCode, axum::response::Response), ForwardError> {
     let max_request_bytes = state.config.server.limits.max_request_bytes;
     if crate::http_tuning::content_length_exceeds(headers, max_request_bytes) {
-        return Err(ForwardError::new(
+        return Err(ForwardError::refused(
             "request body exceeds the configured limit".to_string(),
             Box::new(crate::http_tuning::request_too_large(false).await),
         ));
@@ -82,12 +82,12 @@ async fn forward_admitted(
             } else {
                 "failed to read request body"
             };
-            ForwardError::new(message.to_string(), response)
+            ForwardError::refused(message.to_string(), response)
         })?;
     let mut body = crate::request::RequestBody::parse(body.to_vec())
         .map_err(routing::invalid_routing_request)
         .map_err(|error| {
-            ForwardError::new(
+            ForwardError::refused(
                 "failed to route request".to_string(),
                 Box::new(error.into_response()),
             )
@@ -142,7 +142,7 @@ async fn forward_admitted(
     let (mut routes, requested_model) =
         routing::resolve_request_chain_value(&state.config, body.json(), Some(&stage)).map_err(
             |error| {
-                ForwardError::new(
+                ForwardError::refused(
                     "failed to route request".to_string(),
                     Box::new(error.into_response()),
                 )
@@ -867,7 +867,7 @@ fn enforce_managed_model_policy(
     }
     let message =
         format!("model \"{requested_model}\" is not permitted by this gateway's managed policy");
-    Err(Box::new(ForwardError::new(
+    Err(Box::new(ForwardError::refused(
         message.clone(),
         Box::new(
             ShuntError::new(StatusCode::BAD_REQUEST, "invalid_request_error", message)
@@ -967,7 +967,7 @@ pub(crate) async fn check_inbound_auth(
         // body is parsed as JSON whatever its `Content-Type`. Same rule as the
         // Codex WebSocket handshake (`crate::headers::same_origin_or_non_browser`).
         if injects_credential && !crate::headers::same_origin_or_non_browser(headers) {
-            return Err(Box::new(ForwardError::new(
+            return Err(Box::new(ForwardError::refused(
                 "cross-origin browser request refused without inbound auth".to_string(),
                 Box::new(
                     ShuntError::new(
@@ -1000,7 +1000,7 @@ pub(crate) async fn check_inbound_auth(
     // `401` here would send an operator hunting a credential that is fine.
     if inbound == gate::Outcome::Unavailable {
         tracing::warn!("inbound auth: cannot verify credential, JWT issuer key set unreachable");
-        return Err(Box::new(ForwardError::new(
+        return Err(Box::new(ForwardError::refused(
             "inbound authentication unavailable".to_string(),
             Box::new(gate::unavailable_response()),
         )));
@@ -1041,7 +1041,7 @@ pub(crate) async fn check_inbound_auth(
         "missing or invalid credential: sign in to this gateway and send the issued bearer token"
             .to_string()
     };
-    Err(Box::new(ForwardError::new(
+    Err(Box::new(ForwardError::refused(
         "inbound authentication failed".to_string(),
         Box::new(
             ShuntError::new(StatusCode::UNAUTHORIZED, "authentication_error", message)

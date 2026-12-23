@@ -74,11 +74,7 @@ pub async fn post(
                 crate::response_coding::encode_response(response)
             }
             Err(error) => {
-                tracing::warn!(
-                    latency_ms = started_at.elapsed().as_millis(),
-                    error = %error.message,
-                    "upstream request failed"
-                );
+                log_failed_request(&error, started_at);
                 error.into_response()
             }
         }
@@ -117,17 +113,48 @@ fn log_proxied_request(
     );
 }
 
+/// Log one request that ends in a [`ForwardError`].
+fn log_failed_request(error: &ForwardError, started_at: Instant) {
+    let latency_ms = started_at.elapsed().as_millis();
+    if error.refused {
+        tracing::warn!(
+            status = error.status().as_u16(),
+            latency_ms,
+            error = %error.message,
+            "request refused"
+        );
+    } else {
+        tracing::warn!(latency_ms, error = %error.message, "upstream request failed");
+    }
+}
+
 pub(crate) struct ForwardError {
     message: String,
     /// Boxed to keep `Result<_, ForwardError>` small: an `axum` `Response` alone
     /// is 128 bytes, which trips `clippy::result_large_err` on every `forward`.
     response: Box<axum::response::Response>,
+    /// Set when shunt turned the request away before handing it to an adapter,
+    /// so the log does not blame an upstream that was never called.
+    refused: bool,
 }
 
 impl ForwardError {
-    /// Build one from a message and an already-rendered response.
+    /// A dispatched request that failed, from a message and an already-rendered
+    /// response.
     pub(crate) fn new(message: String, response: Box<axum::response::Response>) -> Self {
-        Self { message, response }
+        Self {
+            message,
+            response,
+            refused: false,
+        }
+    }
+
+    /// A request shunt turned away before handing it to an adapter.
+    pub(crate) fn refused(message: String, response: Box<axum::response::Response>) -> Self {
+        Self {
+            refused: true,
+            ..Self::new(message, response)
+        }
     }
 
     /// The status the client would have been answered with. Read by
