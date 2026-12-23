@@ -30,6 +30,9 @@ mod advisor;
 #[path = "buffer_replay/confirmation.rs"]
 mod confirmation;
 
+#[path = "buffer_replay/returning.rs"]
+mod returning;
+
 #[path = "buffer_replay/transport.rs"]
 mod transport;
 

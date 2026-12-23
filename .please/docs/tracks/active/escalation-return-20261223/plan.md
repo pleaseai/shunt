@@ -62,7 +62,7 @@ The spec's Out of Scope list applies. Considered and not built:
 - [x] T001 Accept and validate the return policy (file: src/config/router/classifier.rs) [FR-1, FR-2, FR-3, AC-002, AC-003]
   Validation: a config with the table loads and round-trips through `shunt check`; a missing or zero `strong_min_calls` or `confirmations`, and a `strong_max_calls` below `strong_min_calls`, are refused with the key named; a config without the table serializes as before.
   Method: `cargo test --lib config::router`
-- [ ] T002 Serve judged strong turns and release the session (depends on T001) (file: src/routing/driven/gated.rs) [FR-4, FR-5, FR-8, FR-9, NFR-1, NFR-2, AC-001, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-015, AC-016, AC-018, AC-022]
+- [x] T002 Serve judged strong turns and release the session (depends on T001) (file: src/routing/driven/gated.rs) [FR-4, FR-5, FR-8, FR-9, NFR-1, NFR-2, AC-001, AC-004, AC-005, AC-006, AC-007, AC-008, AC-009, AC-015, AC-016, AC-018, AC-022]
   Validation: over HTTP, a session escalates, streams live until `strong_min_calls`, then replays judged strong turns, returns to weak after the confirmed release or the hard limit, serves the cooldown without a judge call, and can escalate again; a cut strong turn yields only the weak answer and the next turn is strong; an upstream error on a held strong turn is relayed and names the strong target; each turn carries the label in the table above; streaming and non-streaming callers behave alike; without the table, no strong turn is held or judged.
   Method: `cargo test --test buffer_replay` and `cargo test --lib routing::driven`
 - [ ] T003 Keep the return working when the strong turn cannot be judged (depends on T002) (file: src/routing/driven/gated.rs) [FR-6, AC-010, AC-011, AC-019, AC-020, AC-021]
@@ -122,7 +122,8 @@ The spec's Out of Scope list applies. Considered and not built:
 
 - [x] (2026-12-23 14:17 KST) T001
   Evidence: `cargo test --lib config::router` → 44 passed; `shunt check` accepts a valid table and refuses zero, missing, and too-low values with the key named
-- [ ] T002
+- [x] (2026-12-23 14:36 KST) T002
+  Evidence: cargo test --test buffer_replay 42 passed; cargo test --lib routing::driven 27 passed; real gateway against a mock upstream: escalate, judged strong turn, release, weak turn (stream and JSON)
 - [ ] T003
 - [ ] T004
 - [ ] T005

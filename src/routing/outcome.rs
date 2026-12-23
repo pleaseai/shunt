@@ -85,10 +85,14 @@ pub(crate) enum RouteSource {
     /// is latched — this turn's verdict confirmed the streak, or an earlier
     /// one already had and no call was made.
     EscalationLatch,
+    /// An `escalation` classifier with a return policy served the strong turn
+    /// it held for the judge. The turn is replayed, not streamed live.
+    EscalationStrong,
     /// An `escalation` classifier served the strong tier because the weak turn
     /// could not be retained whole — a gated bound crossed, the transport
     /// broke, or it ended before `message_stop` — so the judge was never
-    /// asked.
+    /// asked. With a return policy, also the reverse: a held strong turn was
+    /// lost and the weak tier served.
     EscalationFallback,
     /// An `advisor` reviewed the retained executor turn and approved it.
     AdvisorApprove,
@@ -135,6 +139,7 @@ impl RouteSource {
             Self::DrivenRetained => "classifier_retained",
             Self::EscalationWeak => "escalation_weak",
             Self::EscalationLatch => "escalation_latch",
+            Self::EscalationStrong => "escalation_strong",
             Self::EscalationFallback => "escalation_fallback",
             Self::AdvisorApprove => "advisor_approve",
             Self::AdvisorFailOpen => "advisor_fail_open",
@@ -169,6 +174,7 @@ impl RouteSource {
             | Self::DrivenRetained
             | Self::EscalationWeak
             | Self::EscalationLatch
+            | Self::EscalationStrong
             | Self::EscalationFallback
             | Self::AdvisorApprove
             | Self::AdvisorFailOpen

@@ -8,7 +8,8 @@
 //! is served by [`gated_call`] — the caller's own body, credential, and mode,
 //! retained whole — and every later call is a judge or review call served by
 //! [`judge_call`] exactly as on an ungated entry. The ordinal is what tells
-//! them apart, never the target id: a weak target may also be the judge.
+//! them apart, never the target id: a weak target may also be the judge. With
+//! a return policy, that first call can be a strong turn held for the judge.
 //!
 //! The answer is therefore not only *where* the turn goes but *whether a turn
 //! already exists*: [`GatedDecision::Replay`] serves the retained bytes,
@@ -16,26 +17,7 @@
 //! and [`GatedDecision::Fail`] answers with an error before any header has
 //! been committed.
 //!
-//! # Evidence → [`RouteSource`]
-//!
-//! Read together with whether libsy handed a response back, which is the
-//! "serve the retained turn" signal (see [`read_evidence`]):
-//!
-//! | algorithm | response | evidence | [`RouteSource`] | judge outcome |
-//! |---|---|---|---|---|
-//! | escalation | served | `fail_open` | [`RouteSource::DrivenFailOpen`] | the recorded failure |
-//! | escalation | served | anything else (`continue`, `pending`) | [`RouteSource::EscalationWeak`] | `decided` |
-//! | escalation | none | `escalation` / `latched` | [`RouteSource::EscalationLatch`] | `retained` |
-//! | escalation | none | `escalation` / `escalate` | [`RouteSource::EscalationLatch`] | `decided` |
-//! | escalation | none | `fallback` | [`RouteSource::EscalationFallback`] | — |
-//! | escalation | none | anything else | [`RouteSource::EscalationLatch`] | — |
-//! | advisor | served | `advisor` / `approve` | [`RouteSource::AdvisorApprove`] | `decided` |
-//! | advisor | served | `advisor` / `fail_open` | [`RouteSource::AdvisorFailOpen`] | the recorded failure |
-//! | advisor | served | none | [`RouteSource::AdvisorPass`] | — |
-//! | advisor | none | `advisor` / `redo` | [`RouteSource::AdvisorRedo`] | `decided` |
-//! | advisor | none | none | [`RouteSource::AdvisorExhausted`] | — |
-//!
-//! "—" records no judge call: none was made.
+//! What an outcome's evidence means is [`evidence`]'s table.
 //!
 //! A drive that ends in [`GatedDecision::Fail`] records its failed judge
 //! call's own label (`upstream_error`, `timeout`, …) when one was made, else
@@ -43,8 +25,10 @@
 //! `fail_open = false` fails the turn on either — and nothing when no judge
 //! call was asked for.
 
+mod evidence;
+
 use std::future::ready;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -54,6 +38,8 @@ use serde_json::Value;
 use switchyard_libsy::{drive as libsy_drive, LibsyError, RoutingOutcome};
 use switchyard_protocol::{LlmRequest, Request};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
+
+use evidence::{read_evidence, JudgeReading};
 
 use super::drive::{reserve, DriveNotes};
 use super::{budget::JudgeBudget, DrivenEntry, GatedKind};
@@ -163,6 +149,8 @@ pub(crate) async fn drive_gated(
     let calls = &calls;
     let request_used = AtomicU32::new(0);
     let request_used = &request_used;
+    let strong_turn = AtomicBool::new(false);
+    let strong_turn = &strong_turn;
     let outcome = tokio::time::timeout(
         gated_deadline(bounds),
         libsy_drive(
@@ -187,8 +175,16 @@ pub(crate) async fn drive_gated(
                     (false, true) => notes.charge(),
                     (false, false) => notes.refuse_budget(),
                 }
+                let call = model_call(call);
+                if let (true, GatedKind::Escalation, Ok(call)) = (first, kind, &call) {
+                    let strong = call
+                        .models
+                        .first()
+                        .is_some_and(|target| target.as_str() != entry.fail_open);
+                    strong_turn.store(strong, Ordering::Relaxed);
+                }
                 async move {
-                    let call = model_call(call)?;
+                    let call = call?;
                     if first {
                         return gated_call(gated, call, bounds, slot).await;
                     }
@@ -208,10 +204,11 @@ pub(crate) async fn drive_gated(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
+    let strong_turn = strong_turn.load(Ordering::Relaxed);
     match outcome {
         Ok(Ok(outcome)) => {
             let hints = RouterContext::from_headers(headers);
-            decide(entry, kind, outcome, captured, notes, &hints)
+            decide(entry, kind, outcome, strong_turn, captured, notes, &hints)
         }
         Ok(Err(error)) => {
             // Labels only: the error can carry an upstream body, and this line
@@ -231,10 +228,16 @@ pub(crate) async fn drive_gated(
                     let hints = RouterContext::from_headers(headers);
                     replay_unjudged(entry, turn, judge_outcome, &hints)
                 }
-                (_, captured, judge_outcome) => refuse(entry, captured, judge_outcome),
+                (_, captured, judge_outcome) => {
+                    refuse(gated_target(entry, strong_turn), captured, judge_outcome)
+                }
             }
         }
-        Err(_) => refuse(entry, captured, notes.fail_outcome()),
+        Err(_) => refuse(
+            gated_target(entry, strong_turn),
+            captured,
+            notes.fail_outcome(),
+        ),
     }
 }
 
@@ -279,76 +282,19 @@ pub(super) fn gated_deadline(bounds: CallBounds) -> Duration {
         .saturating_add(Duration::from_secs(1))
 }
 
-/// Which judge-outcome label a reading records.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum JudgeReading {
-    /// `decided`: a judge answered inside its bounds.
-    Decided,
-    /// `retained`: an earlier verdict held and no call was made.
-    Retained,
-    /// Whatever [`DriveNotes`] recorded — the failed call's own label, or
-    /// `budget_exhausted` — defaulting to `invalid_reply`.
-    FromNotes,
-    /// No judge was asked, so nothing is recorded.
-    Unrecorded,
-}
-
-/// The evidence map in [the module docs](self), as a pure function of the
-/// three facts it reads.
-pub(super) fn read_evidence(
-    kind: GatedKind,
-    served_retained: bool,
-    evidence: Option<&Value>,
-) -> (RouteSource, JudgeReading) {
-    let field = |name| {
-        evidence
-            .and_then(|evidence| evidence.get(name))
-            .and_then(Value::as_str)
-    };
-    let (source, verdict) = (field("source"), field("verdict"));
-    match (kind, served_retained) {
-        (GatedKind::Escalation, true) => match source {
-            Some("fail_open") => (RouteSource::DrivenFailOpen, JudgeReading::FromNotes),
-            _ => (RouteSource::EscalationWeak, JudgeReading::Decided),
-        },
-        (GatedKind::Escalation, false) => match (source, verdict) {
-            (Some("escalation"), Some("latched")) => {
-                (RouteSource::EscalationLatch, JudgeReading::Retained)
-            }
-            (Some("escalation"), Some("escalate")) => {
-                (RouteSource::EscalationLatch, JudgeReading::Decided)
-            }
-            (Some("fallback"), _) => (RouteSource::EscalationFallback, JudgeReading::Unrecorded),
-            _ => (RouteSource::EscalationLatch, JudgeReading::Unrecorded),
-        },
-        (GatedKind::Advisor, true) => match (source, verdict) {
-            (Some("advisor"), Some("approve")) => {
-                (RouteSource::AdvisorApprove, JudgeReading::Decided)
-            }
-            (Some("advisor"), Some("fail_open")) => {
-                (RouteSource::AdvisorFailOpen, JudgeReading::FromNotes)
-            }
-            _ => (RouteSource::AdvisorPass, JudgeReading::Unrecorded),
-        },
-        (GatedKind::Advisor, false) => match (source, verdict) {
-            (Some("advisor"), Some("redo")) => (RouteSource::AdvisorRedo, JudgeReading::Decided),
-            _ => (RouteSource::AdvisorExhausted, JudgeReading::Unrecorded),
-        },
-    }
-}
-
 /// Read one successful outcome into a decision.
 fn decide(
     entry: &DrivenEntry,
     kind: GatedKind,
     outcome: RoutingOutcome,
+    strong_turn: bool,
     captured: Option<GatedCapture>,
     notes: &DriveNotes,
     hints: &RouterContext<'_>,
 ) -> GatedDecision {
     let Some(selected) = outcome.selected_model_ids.first().map(ToString::to_string) else {
         return gateway_failure(
-            entry,
+            &entry.fail_open,
             "gated routing selected no target",
             notes.fail_outcome(),
         );
@@ -358,7 +304,7 @@ fn decide(
         // own set would resolve through `server.default_provider` as a
         // literal upstream model name.
         return gateway_failure(
-            entry,
+            &entry.fail_open,
             "gated routing selected a target outside its set",
             notes.fail_outcome(),
         );
@@ -368,7 +314,7 @@ fn decide(
         .as_ref()
         .and_then(|metadata| metadata.evidence.as_ref());
     let served_retained = outcome.response.is_some();
-    let (source, reading) = read_evidence(kind, served_retained, evidence);
+    let (source, reading) = read_evidence(kind, strong_turn, served_retained, evidence);
     if kind == GatedKind::Escalation {
         // Whether libsy's session state now holds the latch, for a probe to
         // read without driving (issue #647): set by a latched replay or a
@@ -396,7 +342,7 @@ fn decide(
                 judge_outcome,
             },
             _ => gateway_failure(
-                entry,
+                &entry.fail_open,
                 "gated routing kept a turn that was not retained",
                 notes.fail_outcome(),
             ),
@@ -409,7 +355,7 @@ fn decide(
             // advisor just rejected, so an unencodable REDO is a failure.
             Err(()) => {
                 return gateway_failure(
-                    entry,
+                    &entry.fail_open,
                     "the advisor's REDO could not be encoded",
                     notes.fail_outcome(),
                 )
@@ -478,12 +424,22 @@ fn redo_tail(request: &Request) -> Result<Vec<Value>, ()> {
         .ok_or(())
 }
 
+/// The target a gated turn was held for: the strong one on a turn the return
+/// policy judges, the entry's fail-open target on every other.
+fn gated_target(entry: &DrivenEntry, strong_turn: bool) -> &str {
+    entry
+        .targets
+        .iter()
+        .find(|target| strong_turn && **target != entry.fail_open)
+        .unwrap_or(&entry.fail_open)
+}
+
 /// The drive ended without an outcome. An upstream refusal the gated call
 /// recorded is relayed unchanged; anything else is the gateway's own `502`.
 /// Every arm carries `judge_outcome`, the drive's failed or refused judge call
 /// if it had one.
 fn refuse(
-    entry: &DrivenEntry,
+    target: &str,
     captured: Option<GatedCapture>,
     judge_outcome: Option<&'static str>,
 ) -> GatedDecision {
@@ -491,7 +447,7 @@ fn refuse(
         Some(GatedCapture::UpstreamError(UpstreamFailure::Answered {
             response, status, ..
         })) => GatedDecision::Fail {
-            target: entry.fail_open.clone(),
+            target: target.to_string(),
             source: RouteSource::GatedError,
             message: format!("the gated upstream answered {status}"),
             response,
@@ -501,7 +457,7 @@ fn refuse(
         Some(GatedCapture::UpstreamError(UpstreamFailure::Failed {
             message, response, ..
         })) => GatedDecision::Fail {
-            target: entry.fail_open.clone(),
+            target: target.to_string(),
             source: RouteSource::GatedError,
             message,
             response,
@@ -514,7 +470,7 @@ fn refuse(
         // no header is committed until this response — so ADR-0002's
         // post-2xx rule holds and the failure is the gateway's to report.
         Some(GatedCapture::Cut(reason)) => gateway_failure(
-            entry,
+            target,
             &format!("the gated turn was discarded: {reason}"),
             judge_outcome,
         ),
@@ -522,7 +478,7 @@ fn refuse(
         // under `fail_open = false` that failed or `max_judge_calls` refused),
         // or before one was made. Either way there is no servable turn.
         _ => gateway_failure(
-            entry,
+            target,
             "gated routing produced no servable turn",
             judge_outcome,
         ),
@@ -532,12 +488,12 @@ fn refuse(
 /// A gateway-owned `502` in the Anthropic error shape. The message is the
 /// gateway's own wording: libsy's error text can carry an upstream body.
 fn gateway_failure(
-    entry: &DrivenEntry,
+    target: &str,
     message: &str,
     judge_outcome: Option<&'static str>,
 ) -> GatedDecision {
     GatedDecision::Fail {
-        target: entry.fail_open.clone(),
+        target: target.to_string(),
         source: RouteSource::GatedError,
         response: ShuntError::new(StatusCode::BAD_GATEWAY, "api_error", message).into_response(),
         message: message.to_string(),

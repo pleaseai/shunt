@@ -55,6 +55,13 @@ fn every_row_of_the_evidence_map_reads_as_documented() {
             RouteSource::EscalationWeak,
             Decided,
         ),
+        (
+            Escalation,
+            true,
+            Some(json!({"source": "deescalation", "verdict": "cooldown"})),
+            RouteSource::EscalationWeak,
+            Unrecorded,
+        ),
         // Escalation, the strong tier dispatched live.
         (
             Escalation,
@@ -125,11 +132,30 @@ fn every_row_of_the_evidence_map_reads_as_documented() {
     ];
     for (kind, served, evidence, source, reading) in rows {
         assert_eq!(
-            read_evidence(kind, served, evidence.as_ref()),
+            read_evidence(kind, false, served, evidence.as_ref()),
             (source, reading),
             "{kind:?}, served={served}, evidence={evidence:?}"
         );
     }
+}
+
+/// A judged strong turn: `pending` reads as a weak turn's does, so the held
+/// target is what tells them apart.
+#[test]
+fn a_served_strong_turn_reads_as_escalation_strong() {
+    for verdict in ["retain", "pending", "deescalate"] {
+        let evidence = json!({"source": "escalation", "verdict": verdict});
+        assert_eq!(
+            read_evidence(GatedKind::Escalation, true, true, Some(&evidence)),
+            (RouteSource::EscalationStrong, JudgeReading::Decided),
+            "{verdict}"
+        );
+    }
+    let evidence = json!({"source": "fail_open"});
+    assert_eq!(
+        read_evidence(GatedKind::Escalation, true, true, Some(&evidence)),
+        (RouteSource::DrivenFailOpen, JudgeReading::FromNotes)
+    );
 }
 
 /// The labels the header and the decision counter carry. A closed set, and
@@ -139,6 +165,7 @@ fn the_gated_sources_have_their_documented_labels_and_no_tier() {
     for (source, label) in [
         (RouteSource::EscalationWeak, "escalation_weak"),
         (RouteSource::EscalationLatch, "escalation_latch"),
+        (RouteSource::EscalationStrong, "escalation_strong"),
         (RouteSource::EscalationFallback, "escalation_fallback"),
         (RouteSource::AdvisorApprove, "advisor_approve"),
         (RouteSource::AdvisorFailOpen, "advisor_fail_open"),
@@ -295,7 +322,15 @@ fn every_decide_failure_carries_the_failed_judge_outcome() {
                 source,
                 judge_outcome,
                 ..
-            } = decide(&entry, GatedKind::Advisor, outcome, None, notes, &hints)
+            } = decide(
+                &entry,
+                GatedKind::Advisor,
+                outcome,
+                false,
+                None,
+                notes,
+                &hints,
+            )
             else {
                 panic!("{expected}: decide did not fail the turn");
             };
