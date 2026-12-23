@@ -140,6 +140,8 @@ fn a_record_keeps_the_counts_and_an_unreported_cache_read_apart_from_zero() {
                 output: 20,
                 cache_read: Some(0),
                 cache_creation: 40,
+                upstream: 0,
+                after_gap: false,
             },
             UsageRecord {
                 tier: Efficient,
@@ -148,9 +150,28 @@ fn a_record_keeps_the_counts_and_an_unreported_cache_read_apart_from_zero() {
                 output: u32::MAX,
                 cache_read: None,
                 cache_creation: u32::MAX,
+                upstream: 0,
+                after_gap: false,
             },
         ]
     );
+}
+
+#[test]
+fn a_record_is_marked_when_a_turn_before_it_has_none() {
+    let history = Arc::<UsageHistory>::default();
+    let turns: Vec<_> = (0..5)
+        .map(|_| HistoryRecorder::new(&history, Capable))
+        .collect();
+    // Turn 1 first, twice, then 3 (2 is missing), 2 late, and 4.
+    for turn in [0, 0, 2, 1, 3] {
+        turns[turn].record(100, &usage(1));
+    }
+    let marked: Vec<_> = history.records().iter().map(|r| r.after_gap).collect();
+    assert_eq!(marked, [false, false, true, true, false]);
+    assert!(!history.snapshot().latest_recorded, "turn 5 is still out");
+    turns[4].record(100, &usage(1));
+    assert!(history.snapshot().latest_recorded);
 }
 
 #[test]

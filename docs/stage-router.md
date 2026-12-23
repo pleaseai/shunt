@@ -417,6 +417,14 @@ recorded are cut streams, failover answers, `count_tokens`, and judge calls. The
 prompt size is the inbound body in bytes, measured the same way when recording and
 when estimating.
 
+The history numbers the turns it hands a recorder. While the latest of them has no
+record, which cache is warm is unknown, so the move stands until a reply is recorded
+again. A record that follows a missing or a late one keeps its size for calibration
+but gives no cache evidence. Each record also carries the identity of the upstream
+that served it, the provider and the upstream model. When a tier's first upstream
+changes in a config reload, the pin stays but the check ignores every record up to
+the last one that names the old upstream.
+
 The Responses, Cursor, and Antigravity translators report
 `cache_read_input_tokens: 0` when the upstream sent no count. The history cannot
 tell that from a real miss. On the current tier the check then blocks too little; on

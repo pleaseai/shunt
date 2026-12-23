@@ -16,7 +16,10 @@ use switchyard_costs::session::{
     ModelCallObservation, ModelId, ObservedCall, SessionCall, SessionState, Usage,
 };
 
-use super::{store::UsageRecord, StageTier};
+use super::{
+    store::{upstream_identity, UsageRecord, UsageSnapshot},
+    StageTier,
+};
 use crate::adapters::anthropic::effective_upstream_model;
 use crate::config::{Config, StageRouterConfig};
 use crate::gateway::spend::pricing::{self, PriceTable, Rates};
@@ -37,16 +40,32 @@ pub(crate) struct CacheCheck<'a> {
 
 impl CacheCheck<'_> {
     /// Whether the session must stay on `from` instead of moving to `to`.
-    /// `records` are its calls, oldest first.
-    pub(super) fn blocks(&self, records: &[UsageRecord], from: StageTier, to: StageTier) -> bool {
-        // Another tier served last when an answer went unrecorded. Which cache
-        // is warm is then unknown.
-        if records.last().map(|record| record.tier) != Some(from) {
+    /// `usage` holds its calls.
+    pub(super) fn blocks(&self, usage: &UsageSnapshot, from: StageTier, to: StageTier) -> bool {
+        let records = usage.records.as_slice();
+        // The latest turn went unrecorded, or another tier's answer arrived
+        // last. Which cache is warm is then unknown.
+        if !usage.latest_recorded || records.last().map(|record| record.tier) != Some(from) {
             return false;
         }
         let (Some(current), Some(destination)) = (self.priced(from), self.priced(to)) else {
             return false;
         };
+        // A call of an upstream a tier no longer starts with says nothing about
+        // its cache or price, and neither does what came before it. Cutting
+        // there leaves every later record's predecessor as it was.
+        let start = records
+            .iter()
+            .rposition(|record| {
+                let tier = if record.tier == from {
+                    &current
+                } else {
+                    &destination
+                };
+                record.upstream != tier.upstream
+            })
+            .map_or(0, |index| index + 1);
+        let records = &records[start..];
         let prompt_bytes = u64::try_from(self.prompt_bytes).unwrap_or(u64::MAX);
         let Some(costs) = NextCall::estimate(
             records,
@@ -90,15 +109,22 @@ impl CacheCheck<'_> {
         let route = resolve_target_chain(self.config, target, self.model)
             .into_iter()
             .next()?;
+        let upstream = upstream_identity(&route.provider, &route.upstream_model);
         let model = effective_upstream_model(self.config, &route, self.request);
         let rates = self.prices.resolve(&route.provider, &route.model, &model)?;
-        Some(Priced { model, rates })
+        Some(Priced {
+            model,
+            rates,
+            upstream,
+        })
     }
 }
 
 struct Priced {
     model: String,
     rates: Rates,
+    /// [`upstream_identity`] of the first upstream.
+    upstream: u64,
 }
 
 /// Estimated cost of the session's next call, in femto-USD.
@@ -179,7 +205,20 @@ fn tier_id(tier: StageTier) -> ModelId {
 /// Both sides count input without cache reads and writes, so the counts carry
 /// over as they are. A cache read nobody reported stays absent, which the
 /// predictor treats as no evidence; a reported zero is a miss.
+///
+/// A call after a gap keeps its size and output but says nothing about the
+/// cache: its whole prompt counts as input.
 fn observed(record: &UsageRecord) -> Usage {
+    if record.after_gap {
+        let prompt = u64::from(record.input)
+            + u64::from(record.cache_read.unwrap_or(0))
+            + u64::from(record.cache_creation);
+        return Usage {
+            input_tokens: Some(prompt),
+            output_tokens: Some(record.output.into()),
+            ..Usage::default()
+        };
+    }
     Usage {
         input_tokens: Some(record.input.into()),
         output_tokens: Some(record.output.into()),

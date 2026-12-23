@@ -86,7 +86,7 @@ impl HistoryTap {
     /// upstream in a refusal skip window is dropped from it.
     pub(crate) fn new(recorder: HistoryRecorder, prompt_bytes: usize, first: &Route) -> Self {
         Self(Arc::new(Inner {
-            recorder,
+            recorder: recorder.serving(&first.provider, &first.upstream_model),
             prompt_bytes,
             provider: first.provider.clone(),
             upstream_model: first.upstream_model.clone(),

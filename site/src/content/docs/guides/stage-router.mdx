@@ -539,6 +539,10 @@ upstream of each tier.
   and agent, as tiers, sizes, and token counts, never text. The history goes when the
   session's pin goes, and it does not survive a restart. Only complete replies from
   the tier's own first upstream are recorded, so a failover reply is not.
+- **A turn that was not recorded pauses the check.** After one, the check lets a move
+  through until a reply is recorded again.
+- **A new first upstream starts over.** When a tier's first upstream changes in a
+  config reload, the calls before the change no longer count.
 
 Without `cache_aware`, shunt records nothing and routes as before.
 

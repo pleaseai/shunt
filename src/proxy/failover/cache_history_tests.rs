@@ -25,7 +25,10 @@ use crate::gateway::spend::{
 };
 use crate::routing::{
     context::RouterContext,
-    stage::{store::UsageRecord, StageTier},
+    stage::{
+        store::{upstream_identity, UsageRecord},
+        StageTier,
+    },
 };
 use crate::server::AppState;
 
@@ -242,6 +245,10 @@ fn inputs(state: &AppState) -> Vec<(StageTier, u32)> {
 }
 
 fn record(turn: &Turn, input: u32) -> UsageRecord {
+    let provider = match turn.tier {
+        StageTier::Capable => "first",
+        StageTier::Efficient => "efficient",
+    };
     UsageRecord {
         tier: turn.tier,
         prompt_bytes: u32::try_from(turn.body().len()).unwrap(),
@@ -249,6 +256,8 @@ fn record(turn: &Turn, input: u32) -> UsageRecord {
         output: 2,
         cache_read: Some(5),
         cache_creation: 0,
+        upstream: upstream_identity(provider, &format!("{provider}-model")),
+        after_gap: false,
     }
 }
 

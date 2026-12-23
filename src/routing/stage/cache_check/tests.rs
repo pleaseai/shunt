@@ -22,6 +22,8 @@ fn call(tier: StageTier, cache_read: Option<u32>) -> UsageRecord {
         output: 0,
         cache_read,
         cache_creation: 0,
+        upstream: 0,
+        after_gap: false,
     }
 }
 
@@ -133,6 +135,8 @@ fn counts_survive_the_round_trip_through_the_predictor() {
         output: 50,
         cache_read: Some(700),
         cache_creation: 200,
+        upstream: 0,
+        after_gap: false,
     };
     let session = session(&[served; 3]).unwrap();
     let predicted = |bytes: u32| {
@@ -155,6 +159,28 @@ fn counts_survive_the_round_trip_through_the_predictor() {
             cache_creation_input_tokens: 400,
         }
     );
+}
+
+#[test]
+fn a_record_after_a_gap_keeps_its_size_and_gives_no_cache_evidence() {
+    let after_gap = UsageRecord {
+        after_gap: true,
+        cache_creation: 200,
+        ..call(Efficient, Some(700))
+    };
+    let usage = observed(&after_gap);
+    assert_eq!(usage.input_tokens, Some(u64::from(TOKENS) + 200));
+    assert_eq!(usage.cached_input_tokens(), None);
+    assert_eq!(usage.cache_creation_input_tokens(), None);
+
+    let marked: Vec<_> = history(Some(0))
+        .into_iter()
+        .map(|record| UsageRecord {
+            after_gap: true,
+            ..record
+        })
+        .collect();
+    assert!(moving_up(&marked, rates(1.0, 0.1), rates(3.0, 1.0)).is_none());
 }
 
 #[test]

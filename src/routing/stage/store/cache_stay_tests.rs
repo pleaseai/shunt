@@ -12,7 +12,9 @@
 //! goes red; key the history on the session alone and
 //! `a_child_agent_is_not_judged_by_its_parents_cache` goes red; check a
 //! history whose newest record is the other tier's and
-//! `a_newest_record_from_the_other_tier_lets_the_move_go_through` goes red.
+//! `a_newest_record_from_the_other_tier_lets_the_move_go_through` goes red;
+//! check one whose latest turn has no record and
+//! `an_unrecorded_latest_turn_lets_the_move_go_through` goes red.
 
 use std::time::Instant;
 
@@ -24,6 +26,7 @@ use super::tests::{capable, efficient, router, SESSION};
 use super::*;
 use crate::config::{Config, PricingConfig, StageClassifierConfig};
 use crate::gateway::spend::pricing::PriceTable;
+use crate::routing::resolve_target_chain;
 use crate::routing::stage::{select, StageContext};
 use StageTier::{Capable, Efficient};
 
@@ -133,15 +136,23 @@ impl Session {
         pin.session.capable_hold_remaining = 0;
         let committed = self.store.commit(pin, self.now);
         let read = if cached { TOKENS } else { 0 };
-        committed.history.expect("the pin keeps a history").record(
-            BYTES,
-            &ReportedUsage {
-                input: TOKENS - read,
-                output: 1,
-                cache_read: Some(read),
-                cache_creation: 0,
-            },
-        );
+        let tier = applied.decision.tier;
+        let first = resolve_target_chain(&self.config, tier.target(&self.router), MODEL)
+            .into_iter()
+            .next()
+            .expect("a tier has an upstream");
+        let recorder = committed.history.expect("the pin keeps a history");
+        recorder
+            .serving(&first.provider, &first.upstream_model)
+            .record(
+                BYTES,
+                &ReportedUsage {
+                    input: TOKENS - read,
+                    output: 1,
+                    cache_read: Some(read),
+                    cache_creation: 0,
+                },
+            );
         applied.decision
     }
 
@@ -251,6 +262,61 @@ fn a_newest_record_from_the_other_tier_lets_the_move_go_through() {
 
     session.serve(&parent(), efficient(0.9), true);
     assert_eq!(session.next(capable()), (Efficient, StageSource::CacheStay));
+
+    // An older capable turn that is committed second is the latest to get a
+    // recorder, and its answer is the newest record.
+    let older = session.apply(&parent(), forced(), false).pin.unwrap();
+    let newer = session.apply(&parent(), efficient(0.9), false).pin.unwrap();
+    let [newer, older] =
+        [newer, older].map(|pin| session.store.commit(pin, session.now).history.unwrap());
+    for (recorder, tier, read) in [(newer, Efficient, TOKENS), (older, Capable, 0)] {
+        let first =
+            resolve_target_chain(&session.config, tier.target(&session.router), MODEL).remove(0);
+        recorder
+            .serving(&first.provider, &first.upstream_model)
+            .record(
+                BYTES,
+                &ReportedUsage {
+                    input: TOKENS - read,
+                    output: 1,
+                    cache_read: Some(read),
+                    cache_creation: 0,
+                },
+            );
+    }
+    assert_eq!(session.next(capable()), (Capable, SCORED));
+}
+
+/// A turn with no record leaves the warm cache unknown until a reply is
+/// recorded again.
+#[test]
+fn an_unrecorded_latest_turn_lets_the_move_go_through() {
+    let session = Session::on_efficient(|_| {});
+    let blocked = (Efficient, StageSource::CacheStay);
+    let commit = |estimate| {
+        let pin = session.apply(&parent(), estimate, false).pin.unwrap();
+        session.store.commit(pin, session.now).history.unwrap()
+    };
+    assert_eq!(session.next(capable()), blocked);
+    commit(efficient(0.9));
+    assert_eq!(session.next(capable()), (Capable, SCORED));
+    session.serve(&parent(), efficient(0.9), true);
+    assert_eq!(session.next(capable()), blocked);
+}
+
+/// A reload that remaps a tier's upstream leaves the router table, and so the
+/// pin, as it was. The calls made before it no longer count.
+#[test]
+fn a_remapped_tier_forgets_its_old_calls_and_keeps_the_pin() {
+    let mut session = Session::on_efficient(|_| {});
+    assert_eq!(session.next(capable()), (Efficient, StageSource::CacheStay));
+    let records = session.records(&parent());
+    session.config.models = vec![toml::from_str(
+        "id = \"claude-opus-4-8\"\n[upstream_model]\nanthropic = \"claude-opus-4-7\"\n",
+    )
+    .expect("the model entry parses")];
+    assert_eq!(session.records(&parent()), records, "the pin survives");
+    assert_eq!(session.next(capable()), (Capable, SCORED));
 }
 
 /// AC-010, and a pin that has expired: neither turn is on a tier it could stay

@@ -17,7 +17,7 @@ use super::*;
 use crate::{
     routing::{
         stage::{
-            store::{UsageHistory, UsageRecord},
+            store::{upstream_identity, UsageHistory, UsageRecord},
             StageTier,
         },
         AdapterKind,
@@ -71,6 +71,8 @@ fn record(input: u32, output: u32, cache_read: Option<u32>, cache_creation: u32)
         output,
         cache_read,
         cache_creation,
+        upstream: upstream_identity("own", "tier-model"),
+        after_gap: false,
     }
 }
 

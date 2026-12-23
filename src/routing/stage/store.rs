@@ -45,7 +45,9 @@ use crate::routing::random::DrawState;
 use decide::{evict, fingerprint, is_live, resolve};
 use entries::{session_key, Entries, PinScope, SessionKey, StageSession};
 
-pub(crate) use history::{HistoryRecorder, ReportedUsage, UsageRecord};
+pub(crate) use history::{
+    upstream_identity, HistoryRecorder, ReportedUsage, UsageRecord, UsageSnapshot,
+};
 #[cfg(test)]
 pub(crate) use history::{UsageHistory, MAX_USAGE_RECORDS};
 
@@ -376,7 +378,7 @@ impl StageRouterStore {
         now: Instant,
     ) -> bool {
         self.live_usage(key, fingerprint, now)
-            .is_some_and(|records| check.blocks(&records, from, to))
+            .is_some_and(|usage| check.blocks(&usage, from, to))
     }
 
     /// The calls recorded under a live pin, or `None` without one, or for a pin
@@ -386,7 +388,7 @@ impl StageRouterStore {
         key: &SessionKey,
         fingerprint: u64,
         now: Instant,
-    ) -> Option<Vec<UsageRecord>> {
+    ) -> Option<UsageSnapshot> {
         let history = {
             let entries = self
                 .entries
@@ -397,7 +399,7 @@ impl StageRouterStore {
                 .filter(|session| is_live(session, fingerprint, now))?;
             Arc::clone(entries.history(key)?)
         };
-        Some(history.records())
+        Some(history.snapshot())
     }
 
     /// Write a pin [`StageRouterStore::apply`] prepared, once the request that
@@ -598,6 +600,7 @@ impl StageRouterStore {
     ) -> Option<Vec<UsageRecord>> {
         let key = session_key(model, hints.session_id?, hints.pin_agent_id());
         self.live_usage(&key, fingerprint(router), now)
+            .map(|usage| usage.records)
     }
 
     #[cfg(test)]

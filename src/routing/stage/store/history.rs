@@ -7,7 +7,8 @@
 //! holds a [`HistoryRecorder`], a weak reference, and writes nothing once its
 //! pin is gone.
 
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::hash::{Hash, Hasher};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use super::super::StageTier;
 
@@ -38,28 +39,80 @@ pub(crate) struct UsageRecord {
     pub(crate) output: u32,
     pub(crate) cache_read: Option<u32>,
     pub(crate) cache_creation: u32,
+    /// [`upstream_identity`] of the upstream that served the call.
+    pub(crate) upstream: u64,
+    /// Whether a turn went unrecorded before this one, or an older turn
+    /// finished late: which cache this call found is then unknown.
+    pub(crate) after_gap: bool,
+}
+
+/// What tells one upstream's cache and price from another's: the provider and
+/// the model it is sent. Compared only inside one process.
+pub(crate) fn upstream_identity(provider: &str, upstream_model: &str) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    (provider, upstream_model).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The history as one read under one lock saw it.
+pub(crate) struct UsageSnapshot {
+    /// Oldest first.
+    pub(crate) records: Vec<UsageRecord>,
+    /// Whether the latest turn that got a recorder has a record.
+    pub(crate) latest_recorded: bool,
+}
+
+#[derive(Debug, Default)]
+struct Log {
+    records: Vec<UsageRecord>,
+    /// Number of the latest turn that got a recorder, counting from 1.
+    handed_out: u64,
+    /// Highest turn number with a record.
+    last_recorded: Option<u64>,
 }
 
 /// One pin's calls, oldest first, at most [`MAX_USAGE_RECORDS`].
 #[derive(Debug, Default)]
-pub(crate) struct UsageHistory(Mutex<Vec<UsageRecord>>);
+pub(crate) struct UsageHistory(Mutex<Log>);
 
 impl UsageHistory {
-    fn push(&self, record: UsageRecord) {
-        let mut records = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if records.len() >= MAX_USAGE_RECORDS {
-            let evicted = eviction_index(&records);
-            records.remove(evicted);
-        }
-        records.push(record);
+    fn log(&self) -> MutexGuard<'_, Log> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// A copy, oldest first, so a reader holds no lock while it works.
+    /// The number of the next turn.
+    fn hand_out(&self) -> u64 {
+        let mut log = self.log();
+        log.handed_out += 1;
+        log.handed_out
+    }
+
+    fn push(&self, turn: u64, mut record: UsageRecord) {
+        let mut log = self.log();
+        record.after_gap = log
+            .last_recorded
+            .is_some_and(|last| turn != last && turn != last + 1);
+        log.last_recorded = log.last_recorded.max(Some(turn));
+        if log.records.len() >= MAX_USAGE_RECORDS {
+            let evicted = eviction_index(&log.records);
+            log.records.remove(evicted);
+        }
+        log.records.push(record);
+    }
+
+    /// A copy, so a reader holds no lock while it works.
+    pub(crate) fn snapshot(&self) -> UsageSnapshot {
+        let log = self.log();
+        UsageSnapshot {
+            records: log.records.clone(),
+            latest_recorded: log.last_recorded == Some(log.handed_out),
+        }
+    }
+
+    /// The records alone, oldest first.
+    #[cfg(test)]
     pub(crate) fn records(&self) -> Vec<UsageRecord> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        self.snapshot().records
     }
 }
 
@@ -94,6 +147,10 @@ fn eviction_index(records: &[UsageRecord]) -> usize {
 pub(crate) struct HistoryRecorder {
     history: Weak<UsageHistory>,
     tier: StageTier,
+    /// Which turn of the history this is.
+    turn: u64,
+    /// Set by [`HistoryRecorder::serving`].
+    upstream: u64,
 }
 
 impl HistoryRecorder {
@@ -101,7 +158,15 @@ impl HistoryRecorder {
         Self {
             history: Arc::downgrade(history),
             tier,
+            turn: history.hand_out(),
+            upstream: 0,
         }
+    }
+
+    /// Names the upstream whose answers this recorder takes.
+    pub(crate) fn serving(mut self, provider: &str, upstream_model: &str) -> Self {
+        self.upstream = upstream_identity(provider, upstream_model);
+        self
     }
 
     /// A recorder with a history of its own, for tests of the response side.
@@ -129,14 +194,17 @@ impl HistoryRecorder {
         let Some(history) = self.history.upgrade() else {
             return;
         };
-        history.push(UsageRecord {
+        let record = UsageRecord {
             tier: self.tier,
             prompt_bytes: u32::try_from(prompt_bytes).unwrap_or(u32::MAX),
             input: compact(usage.input),
             output: compact(usage.output),
             cache_read: usage.cache_read.map(compact),
             cache_creation: compact(usage.cache_creation),
-        });
+            upstream: self.upstream,
+            after_gap: false,
+        };
+        history.push(self.turn, record);
     }
 }
 
