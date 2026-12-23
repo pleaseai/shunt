@@ -210,7 +210,8 @@ pub struct EscalationClassifierConfig {
     /// caller's own `stream` mode, retained, and replayed after the verdict.
     /// With an `escalation.deescalation` table it also answers after a return
     /// and in place of a cut held strong turn, and later strong turns from
-    /// `strong_min_calls` on are gated too.
+    /// `strong_min_calls` on are gated too, unless the judge allowance is
+    /// already spent when the turn starts.
     pub weak_target: String,
     /// Replaces the packaged trajectory prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -468,8 +469,11 @@ impl LlmClassifierConfig {
         }
     }
 
-    /// The trigger, whichever mode carries it. Escalation has no key: it
-    /// judges every turn that is not latched, which is `every_request`.
+    /// The trigger, whichever mode carries it. Escalation has no key: without
+    /// a return policy it judges every turn that is not latched, and with one
+    /// it also judges strong turns from `strong_min_calls` on and skips
+    /// cooldown turns. It retains no verdict by affinity, which is
+    /// `every_request`.
     pub fn classify_trigger(&self) -> ClassifyTrigger {
         match self {
             Self::Capability(capability) => capability.classify_trigger,

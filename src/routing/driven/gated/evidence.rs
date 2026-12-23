@@ -39,7 +39,7 @@ use crate::routing::outcome::RouteSource;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FirstCall {
     /// A turn held on the entry's fail-open target, or no call at all: a
-    /// latched session's drive ends without one.
+    /// latched session's unjudged turn ends the drive without one.
     Weak,
     /// A strong turn, held so the return policy can judge it.
     StrongHeld,
