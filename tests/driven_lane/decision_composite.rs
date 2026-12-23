@@ -163,6 +163,43 @@ async fn a_failed_decision_keeps_the_held_tier_or_the_efficient_one() {
     }
 }
 
+/// An opening turn that both consults the judge and carries decisive tool
+/// history is routed by the stage signals, and still reports how the call went.
+#[tokio::test]
+async fn an_overruled_judge_call_still_reports_how_it_went() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let mut vars = env().await;
+    vars.set(KEY_ENV, KEY);
+
+    for (reply, outcome) in [
+        (ResponseTemplate::new(500), "upstream_error"),
+        (answer(choice("capable", json!({}))), "invalid_reply"),
+        (probability(0.0), "decided"),
+    ] {
+        let deployment = Deployment::new(reply).await;
+        let router = composite(DECISION).replace(r#""user_turn""#, r#""new_session""#);
+        let gateway = start_gateway(deployment.config(&router, &[], KEY_ENV, |_| {})).await;
+        let (guard, logs) = set_default_buffered();
+
+        let routed = route(&gateway, continuation(decisive_messages())).await;
+        drop(guard);
+
+        assert_eq!(
+            routed,
+            (CAPABLE.to_string(), "override".to_string()),
+            "{outcome}"
+        );
+        assert_eq!(deployment.calls().await, 1, "{outcome}");
+        let logs = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
+        assert!(
+            logs.contains(&format!("outcome=\"{outcome}\"")),
+            "{outcome}: {logs}"
+        );
+    }
+}
+
 /// The router metrics of one turn, as `(name, attributes)` pairs.
 async fn routed_with_metrics(
     gateway: &TestGateway,

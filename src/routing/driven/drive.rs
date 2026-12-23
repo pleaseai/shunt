@@ -383,6 +383,9 @@ pub(super) fn decide(
     let judge_outcome = match source {
         RouteSource::DrivenRetained => "retained",
         RouteSource::DrivenFailOpen => label("invalid_reply"),
+        // A composite's stage scorer overwrites the routing evidence, so only
+        // the judgments still say that the judge failed.
+        _ if judge_failed(outcome) => label("invalid_reply"),
         _ => "decided",
     };
     DrivenDecision {
@@ -390,6 +393,17 @@ pub(super) fn decide(
         source,
         judge_outcome,
     }
+}
+
+fn judge_failed(outcome: &RoutingOutcome) -> bool {
+    outcome.metadata.as_ref().is_some_and(|metadata| {
+        metadata.judgments.iter().any(|judgment| {
+            judgment
+                .evidence
+                .as_ref()
+                .is_some_and(|evidence| evidence["source"] == "fail_open")
+        })
+    })
 }
 
 /// The evidence → [`RouteSource`] map documented in [the module docs](super).

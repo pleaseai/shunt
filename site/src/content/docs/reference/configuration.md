@@ -318,8 +318,9 @@ cache_read = 0.10
 cache_write = 0.10
 ```
 
-Without a row, the call is billed at the unknown-model rate above. A reply that reports
-no `usage` is billed by an estimate from its size, which usually bills too little. The
+Without a row, a `model` in the built-in price table is billed at its list price, and any
+other at the unknown-model rate above. A reply that reports no `usage` is billed by an
+estimate from its size, which usually bills too little. The
 charge goes to the caller whose turn was judged, also when a passthrough route serves
 the turn. Only a `2xx` reply is billed. A row for a decision model warns when no router
 asks that model, or when `model` matches neither id.
