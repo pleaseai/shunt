@@ -16,7 +16,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderMap;
-use switchyard_libsy::{drive as libsy_drive, DecisionSource, LibsyError, RoutingOutcome};
+use switchyard_libsy::{drive as libsy_drive, Call, DecisionSource, LibsyError, RoutingOutcome};
 use switchyard_protocol::Request;
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
@@ -24,7 +24,9 @@ use crate::config::CallBounds;
 use crate::routing::context::{libsy_metadata, RouterContext};
 use crate::routing::driven::{budget::JudgeBudget, gated::libsy_error_kind, DrivenEntry};
 use crate::routing::outcome::RouteSource;
-use crate::routing::serve::{judge_call, model_call, AdmittedContext, JudgeFailure};
+use crate::routing::serve::{
+    decision::decision_call, judge_call, model_call, AdmittedContext, JudgeFailure,
+};
 use crate::routing::stage::{StageSource, StageTier};
 use crate::server::AppState;
 
@@ -137,7 +139,6 @@ pub(crate) async fn drive(
                     notes.refuse_budget();
                 }
                 async move {
-                    let call = model_call(call)?;
                     if !reserved {
                         // This refusal names no destination of its own. In
                         // capability mode and on a composite, libsy folds it
@@ -150,8 +151,18 @@ pub(crate) async fn drive(
                         let refusal = LibsyError::AlgorithmError {
                             message: "max_judge_calls is spent for this session".to_string(),
                         };
-                        return call.respond(ready(Err(refusal))).await;
+                        return match call {
+                            Call::Model(call) => call.respond(ready(Err(refusal))).await,
+                            Call::Decision(call) => call.respond(ready(Err(refusal))).await,
+                        };
                     }
+                    let call = match call {
+                        Call::Decision(call) => {
+                            let service = entry.decision.as_ref();
+                            return decision_call(service, *call, bounds, notes.failure()).await;
+                        }
+                        call => model_call(call)?,
+                    };
                     judge_call(state.clone(), admitted, call, bounds, notes.failure()).await
                 }
             },
@@ -431,7 +442,9 @@ fn decision_source(label: &str) -> Option<DecisionSource> {
         "pool_hold" => DecisionSource::PoolHold,
         "dimensions" => DecisionSource::Dimensions,
         "ambiguous" => DecisionSource::Ambiguous,
-        "llm-classifier" => DecisionSource::LlmClassifier,
+        // The second is a decision model's verdict, which libsy labels apart
+        // from its `DecisionSource`s. Either way a judge decided.
+        "llm-classifier" | "decision_classifier" => DecisionSource::LlmClassifier,
         "fall_open" => DecisionSource::FallOpen,
         _ => return None,
     };

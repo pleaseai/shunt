@@ -302,6 +302,7 @@ pub(super) fn router_entry(
                 bounds: classifier.bounds(),
                 algorithm_label: router.algorithm(),
                 budget: JudgeBudget::new(),
+                decision: None,
                 tiers: None,
                 gated: classifier.is_gated().then_some(GatedKind::Escalation),
                 retention: Retention::new(classifier_policy(classifier)),
@@ -339,6 +340,7 @@ pub(super) fn router_entry(
                 bounds: composite.bounds(),
                 algorithm_label: router.algorithm(),
                 budget: JudgeBudget::new(),
+                decision: None,
                 tiers: Some((capable, efficient)),
                 gated: None,
                 retention: Retention::new(Policy::CompositeTier),
@@ -366,6 +368,7 @@ pub(super) fn router_entry(
                 bounds: advisor.bounds(),
                 algorithm_label: router.algorithm(),
                 budget: JudgeBudget::new(),
+                decision: None,
                 tiers: None,
                 gated: Some(GatedKind::Advisor),
                 // An advisor retains no target between turns: it reviews the
@@ -408,6 +411,7 @@ pub(super) fn overlay_entry(classifier: &SubagentsClassifierConfig) -> Result<Dr
         bounds: classifier.bounds(),
         algorithm_label: "subagents",
         budget: JudgeBudget::new(),
+        decision: None,
         tiers: None,
         // An overlay is custom-only, and custom mode decides before any answer
         // is made — there is no turn for it to retain.

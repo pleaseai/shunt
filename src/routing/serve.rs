@@ -26,6 +26,7 @@
 //! `caller = "router"`.
 
 pub(crate) mod bounds;
+pub(crate) mod decision;
 pub(crate) mod gated;
 mod overflow;
 
@@ -62,7 +63,8 @@ pub(crate) enum JudgeFailure {
     /// The chain answered, or failed, with a non-success status — or its body
     /// stream broke part-way through a reply it had already begun, or the
     /// adapter marked the reply `UpstreamTruncated`, which is a failed upstream
-    /// rather than a malformed answer.
+    /// rather than a malformed answer. A decision service whose key is unset or
+    /// unusable counts here too, although no request is sent.
     UpstreamStatus,
     /// The reply was not JSON, or was not a Messages response.
     InvalidReply,
@@ -137,7 +139,7 @@ pub(crate) fn model_call(call: Call) -> switchyard_libsy::Result<CallModel> {
     match call {
         Call::Model(call) => Ok(*call),
         Call::Decision(_) => Err(LibsyError::AlgorithmError {
-            message: "shunt serves no decision-service calls".to_string(),
+            message: "this call path serves no decision-service calls".to_string(),
         }),
     }
 }

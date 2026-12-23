@@ -9,7 +9,8 @@
 //! judge target's pool quota — on behalf of a caller who may be about to be
 //! rejected. So the gate is moved off the *decided* chain and onto this static
 //! one: the requested id plus every id its router can name, answer targets and
-//! judges alike, each expanded through the same ladder the request path uses.
+//! judges alike, each expanded through the same ladder the request path uses
+//! (a decision model judge has no route, so [`decision_route`] stands in).
 //! The caller must authenticate if *any* member injects a credential, which is
 //! why a passthrough answer tier paired with a credential-injecting judge is
 //! not a passthrough entry.
@@ -20,7 +21,7 @@
 //! need. Nothing here makes a model call.
 
 use crate::config::Config;
-use crate::routing::{resolve_model_chain, strip_context_window_hint, Route};
+use crate::routing::{resolve_model_chain, strip_context_window_hint, AdapterKind, Route};
 
 /// Every route admission must consider for one requested id (ADR-0005 §3).
 ///
@@ -42,10 +43,33 @@ pub(crate) fn dependency_envelope(config: &Config, model: &str) -> Vec<Route> {
     // route — which is never passthrough, so a noop entry's envelope demands
     // the credential exactly as the served request would.
     let mut envelope = resolve_model_chain(config, model);
-    for id in router.targets().into_iter().chain(router.judges()) {
+    for id in router.targets() {
         envelope.extend(resolve_model_chain(config, id));
     }
+    for id in router.judges() {
+        if config.decision_model(id).is_some() {
+            envelope.push(decision_route(id));
+        } else {
+            envelope.extend(resolve_model_chain(config, id));
+        }
+    }
     envelope
+}
+
+/// The admission stand-in for a decision model judge, which has no route. It
+/// is never dispatched: admission reads only `provider` and `adapter`, and no
+/// provider can carry a decision model's name, so the route counts as
+/// injecting a gateway credential and as metered.
+fn decision_route(id: &str) -> Route {
+    let name = strip_context_window_hint(id).to_string();
+    Route {
+        provider: name.clone(),
+        adapter: AdapterKind::Anthropic,
+        model: name.clone(),
+        upstream_model: name,
+        effort: None,
+        service_tier: None,
+    }
 }
 
 /// Every route admission must consider for a turn the **overlay** decides

@@ -87,6 +87,17 @@ pub(crate) fn lane_config(
     judges: &[Judge],
     entry: Entry<'_>,
 ) -> Config {
+    lane_config_with(capable, efficient, judges, entry, |_| {})
+}
+
+/// [`lane_config`] with one edit applied before validation.
+pub(crate) fn lane_config_with(
+    capable: &MockServer,
+    efficient: &MockServer,
+    judges: &[Judge],
+    entry: Entry<'_>,
+    tweak: impl FnOnce(&mut Config),
+) -> Config {
     let mut config = Config::default();
     config.providers.clear();
     config.upstreams = vec![
@@ -141,6 +152,7 @@ pub(crate) fn lane_config(
     };
     models.insert(0, host);
     config.models = models;
+    tweak(&mut config);
     config.validate().expect("the driven config is well formed")
 }
 
