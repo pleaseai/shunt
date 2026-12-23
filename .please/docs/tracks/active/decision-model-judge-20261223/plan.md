@@ -85,7 +85,7 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 - [x] T006 Charge decision calls to the caller at the configured price (file: src/config.rs) (depends on T003) [FR-8, AC-013]
   Validation: AC-013 holds with a pricing override that names the decision model, that row loads without the unused-row warning, and a reply without usage is billed by the existing reply-size estimate.
   Method: `cargo test --all-features` for the spend and pricing tests
-- [ ] T007 Document decision judges in every maintained language (file: site/src/content/docs/guides/llm-classifier.mdx) (depends on T004, T005, T006) [FR-10, AC-019, AC-020]
+- [x] T007 Document decision judges in every maintained language (file: site/src/content/docs/guides/llm-classifier.mdx) (depends on T004, T005, T006) [FR-10, AC-019, AC-020]
   Validation: the classifier and composite guides, the configuration reference, `docs/routing-algorithms.md`, the root README, and the ADR-0005 amendment match the shipped keys, defaults, and limits, and AC-019 and AC-020 hold in English, Korean, Japanese, and Chinese. The TOML examples pass `shunt check`, and the site builds.
   Method: site build, `shunt check` on the examples, and a comparison of the four language versions
 
@@ -129,11 +129,11 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 ### Automated Tests
 
 - [ ] `cargo fmt --all --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `cargo test --all-features --workspace` pass.
-- [ ] `cargo bench --no-run --features bench` compiles, because one benchmark builds the classifier settings directly.
+- [x] `cargo bench --no-run --features bench` compiles, because one benchmark builds the classifier settings directly.
 
 ### Manual Testing
 
-- [ ] The built gateway, run against a local mock decision service, routes one JSON turn and one streaming turn by the reported probability.
+- [x] The built gateway, run against a local mock decision service, routes one JSON turn and one streaming turn by the reported probability.
 
 ## Review Focus
 
@@ -157,7 +157,8 @@ This extends ADR-0005, which says that targets are public model ids and that shu
   Evidence: `cargo test --all-features --test driven_lane` -> 49 passed; no production change was needed; all five new tests failed under a temporary mutation (commit c22fa3a4)
 - [x] (2026-12-23 22:53 KST) T006 Charge decision calls to the caller at the configured price
   Evidence: `cargo test --all-features --workspace --no-fail-fast` -> 5084 passed, 3 failed (`responses_chain_stream`, as before), 2 ignored; driven_lane 52 passed; the billing and pricing-row tests failed under temporary mutations (commit fba80407)
-- [ ] T007 Document decision judges in every maintained language
+- [x] (2026-12-23 23:01 KST) T007 Document decision judges in every maintained language
+  Evidence: site `npm run build` -> 225 pages; `npm run lint:docs` -> 134 files clean; 848 fragment links on the changed pages resolve; `shunt check` on 21 example configs -> 0 failed, with TOML identical across the four languages apart from comments (commit f3e68d2a)
 
 ## Decision Log
 
