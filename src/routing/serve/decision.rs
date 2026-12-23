@@ -36,10 +36,13 @@ pub(crate) struct DecisionService {
 
 impl DecisionService {
     pub(crate) fn new(config: &DecisionModelConfig) -> Result<Self, String> {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .map_err(|error| error.to_string())?;
+        let mut client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none());
+        // `http` is accepted on loopback only. A host proxy would carry the
+        // call off the machine in clear text, key included.
+        if reqwest::Url::parse(&config.endpoint).is_ok_and(|url| url.scheme() == "http") {
+            client = client.no_proxy();
+        }
+        let client = client.build().map_err(|error| error.to_string())?;
         Ok(Self {
             config: config.clone(),
             client,
