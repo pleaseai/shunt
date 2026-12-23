@@ -212,8 +212,9 @@ target's completed turn, and [`advisor`](/guides/advisor/) has a stronger review
 approve an executor's terminal turn or send it back.
 
 Both judge a turn that already exists, so shunt holds it. A **gated** turn —
-escalation's weak turn before the latch, or an advisor executor turn while the
-session has review budget — is made first, buffered, judged, and only then
+escalation's weak turn before the latch, a strong turn its
+[return policy](/guides/escalation/#return-to-the-weak-target) judges, or an advisor
+executor turn while the session has review budget — is made first, buffered, judged, and only then
 replayed to the client. That is the one exception to shunt's rule against
 buffering a stream, and it covers only the turns these two entries gate. Every
 other turn on these entries, and every turn on every other route, streams exactly

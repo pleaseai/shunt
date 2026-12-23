@@ -888,7 +888,7 @@ id이고, 판정 모델은 **passthrough** 라우트로 해석되면 안 됩니�
 
 `llm_classifier`의 세 번째 모드는 각 세션을 `weak_target`에서 시작하고, 턴마다 붙잡아 둔
 뒤 판정 모델이 **완성된** 턴을 판정하게 합니다. 같은 종류의 실패에 대한 새 증거를 대는
-상향 전환 판정이 `confirmations`번 연속되면 세션이 고정(latch)되고, 그 턴과 이후의 모든 턴은 `strong_target`이 제공합니다.
+상향 전환 판정이 `confirmations`번 연속되면 세션이 고정(latch)되고, 그 턴과 이후의 모든 턴은 `strong_target`이 제공합니다. 복귀 정책을 두면 세션이 다시 돌아갈 수 있습니다.
 [에스컬레이션 가이드](/ko/guides/escalation/)를 보세요.
 
 ```toml
@@ -908,6 +908,12 @@ weak_target = "claude-sonnet-4-6"
 confirmations = 2
 # recent_turn_window = 28
 # window_message_chars = 500
+
+# [models.router.escalation.deescalation]   # 선택적 복귀 정책
+# strong_min_calls = 4
+# strong_max_calls = 12
+# confirmations = 2
+# weak_cooldown_calls = 2
 ```
 
 | 키 | 기본값 | 의미 |
@@ -922,12 +928,21 @@ confirmations = 2
 | `escalation.confirmations` | `2` | 고정에 필요한 연속 상향 전환 판정 수. 각 판정은 같은 종류의 실패에 대한 새 증거를 대야 합니다. 최소 `1`. `1`보다 크면 세션 id가 필요합니다. 없으면 매 턴이 0에서 시작해 세션이 끝내 고정되지 않습니다 |
 | `escalation.recent_turn_window` | `28` | 판정 모델에게 보여 주는 최근 메시지 수. 최소 `1` |
 | `escalation.window_message_chars` | `500` | 그 창 안의 메시지당 문자 수 상한. 최소 `50` |
+| `escalation.deescalation` | — | 복귀 정책. 생략하면 고정된 세션은 `strong_target`에 머뭅니다 |
+| `escalation.deescalation.strong_min_calls` | ✅ 필수 | 몇 번째 강한 턴부터 붙잡아 판정할지. 세션을 고정시킨 턴이 첫 번째입니다. 최소 `1`. 고정시킨 턴은 실시간으로 제공하므로 `1`은 `2`와 똑같이 동작합니다 |
+| `escalation.deescalation.strong_max_calls` | — | 절대 한도. 강한 턴이 이만큼 쌓이면 다음 턴은 판정 없이 `weak_target`에서 시작합니다. `strong_min_calls` 이상이어야 합니다. 생략하면 한도가 없습니다 |
+| `escalation.deescalation.confirmations` | ✅ 필수 | 복귀에 필요한 연속 복귀 판정 수. 최소 `1` |
+| `escalation.deescalation.weak_cooldown_calls` | `0` | `strong_max_calls`로 강제 복귀한 뒤 판정 호출 없이 제공하는 약한 턴의 수 |
 
 `[models.router.escalation]` 테이블은 선택입니다. 생략하면 세 기본값을 쓰며, 이는
 업스트림이 벤치마크한 설정입니다. 여섯 개 [호출당 한도](#호출당-한도)는
 `[models.router]`에 놓습니다. classifier 형태의
 [`[models.subagents]`](#modelssubagents-선택) 오버레이는 여전히 `mode = "custom"`만
 받습니다.
+
+복귀 정책에는 세션 id가 필요합니다. 이 정책의 판정 호출은 약한 턴의 판정 호출과 같은
+`max_judge_calls`를 쓰므로, 정책을 추가할 때 이 한도를 올리세요.
+[약한 타깃으로 복귀](/ko/guides/escalation/#약한-타깃으로-복귀)를 보세요.
 
 `classifier_target`과 달리 `weak_target`은 **passthrough** 라우트여도 됩니다. 보류된 턴의
 라우트 소스와 실패 처리는 [보류된 턴](#보류된-턴-escalation과-advisor)을 보세요.
@@ -1026,8 +1041,8 @@ max_reviews = 1
 
 #### 보류된 턴: escalation과 advisor
 
-**보류된**(gated) 턴 — 고정 전 escalation의 약한 턴, 또는 리뷰 예산이 남은 세션의
-advisor 실행 모델 턴 — 은 먼저 만들어 붙잡아 두었다가 판정이 나온 뒤에만 제공하며, 응답
+**보류된**(gated) 턴 — 고정 전 escalation의 약한 턴, 복귀 정책이 판정하는 강한 턴, 또는
+리뷰 예산이 남은 세션의 advisor 실행 모델 턴 — 은 먼저 만들어 붙잡아 두었다가 판정이 나온 뒤에만 제공하며, 응답
 헤더는 재생이 시작될 때에야 확정됩니다. 다른 모든 턴은 이전과 똑같이 스트리밍됩니다.
 호출자의 모드를 어떻게 유지하는지, 무엇이 완성된 턴인지, 붙잡아 두는 데 드는 비용은
 [라우팅 개요](/ko/guides/routing/#보류된-턴)에 있습니다.
@@ -1037,10 +1052,11 @@ advisor 실행 모델 턴 — 은 먼저 만들어 붙잡아 두었다가 판정
 
 | 소스 | 항목 | 의미 | 전달 |
 | :-- | :-- | :-- | :-- |
-| `escalation_weak` | escalation | 판정 모델이 약한 턴을 통과시켰습니다. 거절했거나, 상향 전환 연속 횟수가 아직 `confirmations`보다 작습니다 | 재생 |
+| `escalation_weak` | escalation | 판정 모델이 약한 턴을 통과시켰습니다. 거절했거나, 상향 전환 연속 횟수가 아직 `confirmations`보다 작습니다. 강제 복귀 뒤 판정하지 않는 구간의 턴도 포함합니다 | 재생 |
 | `escalation_latch` | escalation | 세션이 이 턴이나 그 이전에 고정되어 강한 타깃이 턴을 제공했습니다 | 실시간 |
-| `escalation_fallback` | escalation | 약한 턴이 실패했거나, 종료 표시 전에 끊겼거나, 업스트림이 컨텍스트 윈도에 비해 너무 길다며 거부해 강한 타깃이 턴을 제공했습니다. 판정 모델은 부르지 않았습니다 | 실시간 |
-| `classifier_fail_open` | escalation | 완성된 약한 턴 뒤에 판정이 실패해 약한 턴을 제공했습니다 | 재생 |
+| `escalation_strong` | escalation | 복귀 정책이 있을 때, 강한 턴을 붙잡아 판정했습니다. 판정이 무엇이든 그 턴을 제공합니다 | 재생 |
+| `escalation_fallback` | escalation | 약한 턴이 실패했거나, 종료 표시 전에 끊겼거나, 업스트림이 컨텍스트 윈도에 비해 너무 길다며 거부해 강한 타깃이 턴을 제공했습니다. 복귀 정책이 있으면, 붙잡아 둔 강한 턴이 실패했거나 잘려 약한 타깃이 제공한 턴도 포함합니다. 판정 모델은 부르지 않았습니다 | 실시간 |
+| `classifier_fail_open` | escalation | 약한 턴이든 강한 턴이든, 붙잡아 둔 턴이 완성된 뒤 판정이 실패해 그 턴을 제공했습니다 | 재생 |
 | `advisor_approve` | advisor | 실행 모델 턴을 리뷰해 승인했습니다 | 재생 |
 | `advisor_pass` | advisor | 실행 모델 턴을 리뷰 없이 제공했습니다. 게이트에 걸리지 않았거나(예: 도구 호출로 끝나는 턴), 리뷰를 예약할 수 없었습니다 | 재생 |
 | `advisor_fail_open` | advisor | 완성된 실행 모델 턴 뒤에 리뷰가 실패해 그 턴을 제공했습니다 | 재생 |
@@ -1052,10 +1068,10 @@ advisor 실행 모델 턴 — 은 먼저 만들어 붙잡아 두었다가 판정
 
 | 실패한 것 | `escalation` | `advisor` |
 | :-- | :-- | :-- |
-| 보류된 턴이 `gated_*` 한도를 넘거나 종료 표시 전에 끝남 | 헤더를 보내기 전에 버리고, 강한 타깃이 턴을 실시간으로 제공합니다(`escalation_fallback`) | 헤더를 보내기 전에 버리고, 요청은 Anthropic 오류 형태의 게이트웨이 소유 `502`로 실패합니다(`gated_error`). REDO도 페일오버 시도도 아닙니다 — 업스트림은 이미 `2xx`로 답했습니다 |
-| 보류된 호출의 업스트림이 컨텍스트 윈도에 비해 너무 길다며 턴을 거부함: `error.message`에 — 메시지에 해당 문구가 없으면 JSON이든 아니든 원본 본문 전체에 — `prompt is too long`, `maximum number of tokens`, `context window`, `context length` 중 하나가 들어 있는 `400` | 강한 타깃이 턴을 실시간으로 제공합니다(`escalation_fallback`) | 클라이언트가 컨텍스트를 압축할 수 있도록 그대로 전달합니다(`gated_error`) |
+| 보류된 턴이 `gated_*` 한도를 넘거나 종료 표시 전에 끝남 | 헤더를 보내기 전에 버리고, 강한 타깃이 턴을 실시간으로 제공합니다(`escalation_fallback`). 붙잡아 둔 강한 턴이면 약한 타깃이 제공하며, 그 턴은 횟수에 넣지 않고 다음 턴은 `strong_target`에서 시작합니다 | 헤더를 보내기 전에 버리고, 요청은 Anthropic 오류 형태의 게이트웨이 소유 `502`로 실패합니다(`gated_error`). REDO도 페일오버 시도도 아닙니다 — 업스트림은 이미 `2xx`로 답했습니다 |
+| 보류된 호출의 업스트림이 컨텍스트 윈도에 비해 너무 길다며 턴을 거부함: `error.message`에 — 메시지에 해당 문구가 없으면 JSON이든 아니든 원본 본문 전체에 — `prompt is too long`, `maximum number of tokens`, `context window`, `context length` 중 하나가 들어 있는 `400` | 강한 타깃이 턴을 실시간으로 제공합니다(`escalation_fallback`). 붙잡아 둔 강한 턴이면 그대로 전달합니다(`gated_error`) | 클라이언트가 컨텍스트를 압축할 수 있도록 그대로 전달합니다(`gated_error`) |
 | 보류된 호출의 업스트림이 그 밖의 오류 상태로 답함 | 실시간 턴과 마찬가지로 업스트림의 `retry-after`와 함께 클라이언트에 그대로 전달합니다(`gated_error`). `chatgpt_oauth` 계정 풀의 계정이 모두 소진된 경우도 마찬가지입니다 | 그대로 전달합니다(`gated_error`) |
-| 완성된 턴 뒤에 판정이나 리뷰가 실패함 — 타임아웃, 너무 크거나 파싱할 수 없는 응답, 업스트림 오류, `max_judge_calls` 소진 | 약한 턴을 제공합니다(`classifier_fail_open`) | `fail_open = true`면 실행 모델 턴을 제공하고(`advisor_fail_open`), `fail_open = false`면 요청이 게이트웨이 소유 `502`로 실패합니다(`gated_error`). `max_judge_calls`가 리뷰를 거부한 경우도 마찬가지입니다. 실패한 리뷰는 여전히 그 결과(예: `upstream_error`, `timeout`)로 집계되고, `max_judge_calls`가 거부했다면 `budget_exhausted`로 집계됩니다 |
+| 완성된 턴 뒤에 판정이나 리뷰가 실패함 — 타임아웃, 너무 크거나 파싱할 수 없는 응답, 업스트림 오류, `max_judge_calls` 소진 | 붙잡아 둔 턴을 제공합니다(`classifier_fail_open`). 강한 턴이면 횟수에도 넣고, 연속된 복귀 판정은 처음부터 다시 셉니다. 시작할 때 이미 `max_judge_calls`를 다 쓴 강한 턴은 붙잡지 않고 실시간으로 스트리밍하며(`escalation_latch`), `budget_exhausted`로 집계합니다 | `fail_open = true`면 실행 모델 턴을 제공하고(`advisor_fail_open`), `fail_open = false`면 요청이 게이트웨이 소유 `502`로 실패합니다(`gated_error`). `max_judge_calls`가 리뷰를 거부한 경우도 마찬가지입니다. 실패한 리뷰는 여전히 그 결과(예: `upstream_error`, `timeout`)로 집계되고, `max_judge_calls`가 거부했다면 `budget_exhausted`로 집계됩니다 |
 
 #### `type = "auto"`
 

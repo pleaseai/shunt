@@ -72,7 +72,7 @@ The spec's Out of Scope list applies. Considered and not built:
 - [x] T004 Answer probes with the model the next turn starts on (depends on T002) (file: src/routing/driven/retention.rs) [FR-7, AC-012, AC-013, AC-014]
   Validation: `count_tokens` names strong after an unreleased strong turn, a cut strong turn, and a failed judge call, and weak after a confirmed release and after the last strong turn the hard limit allows, including when the hard limit equals `strong_min_calls`; a delegated child's turn counts for the parent's session; an idle-expired record starts its count again; probes make no model call and change nothing.
   Method: `cargo test --test driven_lane` and `cargo test --lib routing::driven::retention`
-- [ ] T005 Document the policy and its costs (file: site/src/content/docs/guides/escalation.mdx) [FR-10, AC-017]
+- [x] T005 Document the policy and its costs (file: site/src/content/docs/guides/escalation.mdx) [FR-10, AC-017]
   Validation: the guide and configuration reference, in all four languages, `docs/routing-algorithms.md`, and a dated amendment in ADR-0005 cover the four keys, the label table, the loss of live streaming on judged turns, queued turns, the added judge instructions, the uncounted cut turn, the session id requirement, and the need to raise `max_judge_calls`; the site builds with no dead links.
   Method: `cd site && bun run build`, then compare the key and label lists across the four languages
 
@@ -128,7 +128,8 @@ The spec's Out of Scope list applies. Considered and not built:
   Evidence: cargo test --test buffer_replay 44 passed; cargo test --lib routing::driven 28 passed; real gateway: a failed judge call serves and counts the strong turn, a spent allowance streams live and the hard limit still returns the session; STOP condition not met
 - [x] (2026-12-23 14:56 KST) T004
   Evidence: cargo test --test driven_lane 25 passed; cargo test --lib routing::driven 29 passed (retention included); cargo test --test buffer_replay 44 passed with a probe before every turn; real gateway probes match the next turn
-- [ ] T005
+- [x] (2026-12-23 15:00 KST) T005
+  Evidence: cd site && bun run build → 225 pages; bun run lint:docs → 134 files clean; no dead link or fragment in the changed pages; the escalation key and label lists match across en, ko, ja, zh-cn
 
 ## Decision Log
 

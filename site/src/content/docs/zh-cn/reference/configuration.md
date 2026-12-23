@@ -850,7 +850,7 @@ policy = { type = "target_selector", selector = "/target" }
 
 `llm_classifier` 的第三种模式让每个会话先从 `weak_target` 开始,扣住每一轮,并让裁判对
 **已完成**的回合作出裁决。连续 `confirmations` 次升档判定,且每次都针对同一类失败给出新证据之后,会话被锁定,由
-`strong_target` 提供这一轮以及之后的每一轮。见[升级路由指南](/zh-cn/guides/escalation/)。
+`strong_target` 提供这一轮以及之后的每一轮;返回策略可以让会话再回到弱目标。见[升级路由指南](/zh-cn/guides/escalation/)。
 
 ```toml
 [[models]]
@@ -869,6 +869,12 @@ weak_target = "claude-sonnet-4-6"
 confirmations = 2
 # recent_turn_window = 28
 # window_message_chars = 500
+
+# [models.router.escalation.deescalation]   # 可选的返回策略
+# strong_min_calls = 4
+# strong_max_calls = 12
+# confirmations = 2
+# weak_cooldown_calls = 2
 ```
 
 | 键 | 默认 | 含义 |
@@ -883,10 +889,18 @@ confirmations = 2
 | `escalation.confirmations` | `2` | 锁定所需的连续升档判定次数,每次都必须针对同一类失败给出新证据。至少为 `1`。大于 `1` 时需要会话 id:没有的话每一轮都从零开始,会话永远不会锁定 |
 | `escalation.recent_turn_window` | `28` | 给裁判看的最近消息条数。至少为 `1` |
 | `escalation.window_message_chars` | `500` | 该窗口内每条消息的字符上限。至少为 `50` |
+| `escalation.deescalation` | — | 返回策略。省略时,已锁定的会话一直留在 `strong_target` |
+| `escalation.deescalation.strong_min_calls` | ✅ 必填 | 从第几个强目标回合起扣住并裁决,锁定会话的那一轮算第一个。至少为 `1`;由于锁定的那一轮是实时提供的,`1` 与 `2` 的行为相同 |
+| `escalation.deescalation.strong_max_calls` | — | 硬性上限:强目标回合达到这个数量后,下一轮不经裁决直接从 `weak_target` 开始。不得小于 `strong_min_calls`。省略则没有上限 |
+| `escalation.deescalation.confirmations` | ✅ 必填 | 返回所需的连续返回裁决次数。至少为 `1` |
+| `escalation.deescalation.weak_cooldown_calls` | `0` | 因 `strong_max_calls` 强制返回之后,不调用裁判就提供的弱目标回合数 |
 
 `[models.router.escalation]` 表是可选的;省略时使用三个默认值,也就是上游跑过基准的那套
 配置。六个[每次调用的上限](#每次调用的上限)放在 `[models.router]` 上。classifier 形态的
 [`[models.subagents]`](#modelssubagents可选) 覆盖层仍然只接受 `mode = "custom"`。
+
+返回策略需要会话 id。它的裁判调用与弱目标回合使用同一个 `max_judge_calls`,所以添加该策略时
+请调高这个上限。见[返回弱目标](/zh-cn/guides/escalation/#返回弱目标)。
 
 与 `classifier_target` 不同,`weak_target` 可以是 **passthrough** 路由。被扣住回合的路由
 来源与失败处理见[被扣住的回合](#被扣住的回合escalation-与-advisor)。
@@ -980,8 +994,8 @@ max_reviews = 1
 
 #### 被扣住的回合:escalation 与 advisor
 
-**被扣住**(gated)的回合 —— 锁定前 escalation 的弱目标回合,或者会话仍有审阅预算时 advisor
-的执行模型回合 —— 会先生成、扣住,等裁决出来之后才提供,响应头要到回放开始时才提交。其他
+**被扣住**(gated)的回合 —— 锁定前 escalation 的弱目标回合、由返回策略裁决的强目标回合,
+或者会话仍有审阅预算时 advisor 的执行模型回合 —— 会先生成、扣住,等裁决出来之后才提供,响应头要到回放开始时才提交。其他
 回合都和以前完全一样地流式返回。调用方的模式如何保持、什么算完整的回合、扣住要付出什么代价,
 见[路由概览](/zh-cn/guides/routing/#被扣住的回合)。
 
@@ -990,10 +1004,11 @@ max_reviews = 1
 
 | 来源 | 条目 | 含义 | 送达方式 |
 | :-- | :-- | :-- | :-- |
-| `escalation_weak` | escalation | 裁判放行了弱目标回合:它拒绝升档,或者连续升档计数仍低于 `confirmations` | 回放 |
+| `escalation_weak` | escalation | 裁判放行了弱目标回合:它拒绝升档,或者连续升档计数仍低于 `confirmations`。也包括强制返回后冷却期内未经裁决的回合 | 回放 |
 | `escalation_latch` | escalation | 会话在这一轮或更早已被锁定,由强目标提供这一轮 | 实时 |
-| `escalation_fallback` | escalation | 弱目标回合失败,或在终止标记之前被切断,或其上游以超出上下文窗口为由拒绝,于是由强目标提供这一轮。没有调用裁判 | 实时 |
-| `classifier_fail_open` | escalation | 在完整的弱目标回合之后裁判失败,于是提供了弱目标回合 | 回放 |
+| `escalation_strong` | escalation | 有返回策略时,强目标回合被扣住并裁决。无论裁决如何都会提供 | 回放 |
+| `escalation_fallback` | escalation | 弱目标回合失败,或在终止标记之前被切断,或其上游以超出上下文窗口为由拒绝,于是由强目标提供这一轮。有返回策略时,也包括被扣住的强目标回合失败或被切断、改由弱目标提供的情况。没有调用裁判 | 实时 |
+| `classifier_fail_open` | escalation | 被扣住的回合(无论弱目标还是强目标)完成之后裁判失败,于是提供了该回合 | 回放 |
 | `advisor_approve` | advisor | 执行模型回合经过审阅并被批准 | 回放 |
 | `advisor_pass` | advisor | 执行模型回合未经审阅就被提供:它没有触发门控(例如以工具调用结束),或者没能预留到审阅 | 回放 |
 | `advisor_fail_open` | advisor | 在完整的执行模型回合之后审阅失败,于是提供了这一轮 | 回放 |
@@ -1005,10 +1020,10 @@ max_reviews = 1
 
 | 出错的环节 | `escalation` | `advisor` |
 | :-- | :-- | :-- |
-| 被扣住的回合越过某个 `gated_*` 上限,或在终止标记之前结束 | 在发送任何响应头之前丢弃,由强目标实时提供这一轮(`escalation_fallback`) | 在发送任何响应头之前丢弃,请求以网关自有、Anthropic 错误形态的 `502` 失败(`gated_error`)。这既不是 REDO,也不是一次故障转移尝试 —— 上游已经以 `2xx` 作答 |
-| 被扣住调用的上游以超出上下文窗口为由拒绝该回合:`error.message`(若消息中没有这些短语,则为整个原始正文,无论是否为 JSON)包含 `prompt is too long`、`maximum number of tokens`、`context window` 或 `context length` 的 `400` | 由强目标实时提供这一轮(`escalation_fallback`) | 原样转发(`gated_error`),以便客户端压缩上下文 |
+| 被扣住的回合越过某个 `gated_*` 上限,或在终止标记之前结束 | 在发送任何响应头之前丢弃,由强目标实时提供这一轮(`escalation_fallback`)。如果被扣住的是强目标回合,则由弱目标提供;该回合不计数,下一轮仍从 `strong_target` 开始 | 在发送任何响应头之前丢弃,请求以网关自有、Anthropic 错误形态的 `502` 失败(`gated_error`)。这既不是 REDO,也不是一次故障转移尝试 —— 上游已经以 `2xx` 作答 |
+| 被扣住调用的上游以超出上下文窗口为由拒绝该回合:`error.message`(若消息中没有这些短语,则为整个原始正文,无论是否为 JSON)包含 `prompt is too long`、`maximum number of tokens`、`context window` 或 `context length` 的 `400` | 由强目标实时提供这一轮(`escalation_fallback`)。如果被扣住的是强目标回合,则原样转发(`gated_error`) | 原样转发(`gated_error`),以便客户端压缩上下文 |
 | 被扣住调用的上游返回其他错误状态 | 与实时回合一样原样转发给客户端,并附带上游的 `retry-after`(`gated_error`)。`chatgpt_oauth` 账户池的账户全部耗尽时也是如此 | 原样转发(`gated_error`) |
-| 在完整回合之后裁判或审阅失败 —— 超时、响应过大或无法解析、上游错误,或 `max_judge_calls` 用完 | 提供弱目标回合(`classifier_fail_open`) | `fail_open = true` 时提供执行模型回合(`advisor_fail_open`);`fail_open = false` 时请求以网关自有的 `502` 失败(`gated_error`),`max_judge_calls` 拒绝审阅时也是如此 —— 失败的审阅仍按其结果计数(例如 `upstream_error`、`timeout`),被 `max_judge_calls` 拒绝的则计为 `budget_exhausted` |
+| 在完整回合之后裁判或审阅失败 —— 超时、响应过大或无法解析、上游错误,或 `max_judge_calls` 用完 | 提供被扣住的回合(`classifier_fail_open`)。如果是强目标回合,还会计数,并让连续的返回裁决重新计数。开始时 `max_judge_calls` 已经用完的强目标回合不会被扣住,而是实时流式返回(`escalation_latch`),并计为 `budget_exhausted` | `fail_open = true` 时提供执行模型回合(`advisor_fail_open`);`fail_open = false` 时请求以网关自有的 `502` 失败(`gated_error`),`max_judge_calls` 拒绝审阅时也是如此 —— 失败的审阅仍按其结果计数(例如 `upstream_error`、`timeout`),被 `max_judge_calls` 拒绝的则计为 `budget_exhausted` |
 
 #### `type = "auto"`
 
