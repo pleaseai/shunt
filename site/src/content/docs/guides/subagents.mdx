@@ -131,8 +131,10 @@ either: it answers from the child's `(session, agent)` assignment when it has on
 else from `default_target`'s first model.
 
 `judge_max_images` (unset by default, so no limit) limits the images the judge sees, as
-in the `custom` mode. A delegated turn over a positive limit goes to `default_target`'s
-first model without a judge call, and the child's next turn asks the judge again. See
+in the `custom` mode. A delegated turn that would be judged and is over a positive limit
+goes to `default_target`'s first model without a judge call. Nothing is retained, so a
+later turn can be judged once the latest user message is within the limit. A child that
+already has an assignment keeps it. See
 [Images the judge sees](/guides/llm-classifier/#images-the-judge-sees).
 
 ## What the client sees

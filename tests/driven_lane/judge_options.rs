@@ -250,31 +250,56 @@ async fn a_custom_turn_over_the_limit_serves_the_default_group() {
     }
 }
 
-/// Claude Code's image reads arrive as tool results, which do not count.
+/// Claude Code's image reads arrive as tool results, which do not count: not
+/// for a tool-result-only continuation, and not for the nested images a recent
+/// turn window does show the judge.
 #[tokio::test]
 async fn images_in_a_tool_result_do_not_count_toward_the_limit() {
     if !can_bind_loopback() {
         return;
     }
     let _env = env().await;
-    let router = format!("{CAPABILITY_ROUTER}judge_max_images = 1\n");
-    let lane = Lane::start(
-        Entry::Router(&router),
-        captured_capability_reply("upstream-judge-a", 0.82),
-        1,
-    )
-    .await;
-
-    let mut messages = user_turn().as_array().unwrap().clone();
-    messages.push(json!({"role": "assistant", "content": [
+    let tool_use = json!({"role": "assistant", "content": [
         {"type": "tool_use", "id": "a", "name": "Read", "input": {}}
+    ]});
+    let tool_result = json!({"type": "tool_result", "tool_use_id": "a", "content": [image(FIRST), image(SECOND)]});
+
+    let mut continuation = user_turn().as_array().unwrap().clone();
+    continuation.push(tool_use.clone());
+    continuation.push(json!({"role": "user", "content": [tool_result.clone()]}));
+
+    let mut mixed = user_turn().as_array().unwrap().clone();
+    mixed.push(tool_use);
+    mixed.push(json!({"role": "user", "content": [
+        tool_result,
+        {"type": "text", "text": "match this screenshot"},
+        image("ZGlyZWN0"),
     ]}));
-    messages.push(json!({"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": "a", "content": [image(FIRST), image(SECOND)]}
-    ]}));
-    lane.expect(Value::Array(messages), "efficient-alias", "llm-classifier")
+
+    for (window, messages, nested_are_judged) in [
+        ("", continuation, false),
+        ("recent_turn_window = 4", mixed, true),
+    ] {
+        let router = format!("{CAPABILITY_ROUTER}judge_max_images = 1\n{window}\n");
+        let lane = Lane::start(
+            Entry::Router(&router),
+            captured_capability_reply("upstream-judge-a", 0.82),
+            1,
+        )
         .await;
-    lane.judge.verify().await;
+
+        lane.expect(Value::Array(messages), "efficient-alias", "llm-classifier")
+            .await;
+
+        if nested_are_judged {
+            let judged = last_body(&lane.judge).await;
+            assert!(
+                judged.contains(FIRST) && judged.contains(SECOND),
+                "{judged}"
+            );
+        }
+        lane.judge.verify().await;
+    }
 }
 
 /// The turn is counted under its own outcome: no judge was asked, so
