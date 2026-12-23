@@ -226,8 +226,9 @@ async fn the_service_receives_the_question_and_only_its_own_key() {
     );
     assert_eq!(request.headers["authorization"], format!("Bearer {KEY}"));
     let sent = String::from_utf8_lossy(&request.body);
-    for secret in ["caller-oauth", "caller-key", CLIENT_TOKEN] {
-        assert!(!sent.contains(secret), "{secret} reached the service");
+    let caller_values = ["caller-oauth", "caller-key", CLIENT_TOKEN];
+    for (index, value) in caller_values.into_iter().enumerate() {
+        assert!(!sent.contains(value), "caller value {index} was sent");
     }
 }
 
