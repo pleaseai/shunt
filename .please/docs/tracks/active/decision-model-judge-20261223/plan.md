@@ -30,7 +30,7 @@ Four facts shape the work:
 
 Considered and not built:
 
-- A `format` key: one format exists, and the key can be added later with today's format as its default.
+- A `format` key: this version supports only System One. Upstream also has an OpenAI Decisions client, and the key can be added later with System One as its default.
 - A special error for a client that requests a decision model by name: it is handled as any unknown name, without calling the decision service.
 - An image limit for a composite router's judge: a service that rejects images causes the normal fallback. The documentation says so.
 - An input estimate for a reply without usage: the existing reply-size estimate applies and usually bills too little. The documentation says so.
@@ -163,6 +163,10 @@ This extends ADR-0005, which says that targets are public model ids and that shu
 - Decision: A `decision` table beside a chat-model judge fails the load even when it sets nothing
   Rationale: the table has no meaning there, and accepting it would hide a mistaken judge name
   Date/Author: 2026-12-23 / implement-executor
+
+- Decision: The System One format may be implemented as the upstream client has it; the STOP condition of T003 does not apply
+  Rationale: OpenRouter's published OpenAPI schema for `/api/alpha/decisions` takes `model`, `state` (string, object, or array), and `questions` with `type`, `instructions`, and `criteria`, and its example reply carries `answers.<id>.{type, choice, probabilities, confidence}` and `usage.{input_tokens, output_tokens}`. This was read from the reference; no live call was made.
+  Date/Author: 2026-12-23 / Claude
 
 ## Surprises & Discoveries
 
