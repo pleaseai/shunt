@@ -148,15 +148,7 @@ async fn an_escalation_probe_resolves_to_the_strong_target_once_latched() {
     Mock::given(method("POST"))
         .and(path("/v1/messages"))
         .and(judge_harness::ModelIs(EFFICIENT_UPSTREAM_MODEL))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "id": "msg_weak",
-            "type": "message",
-            "role": "assistant",
-            "model": EFFICIENT_UPSTREAM_MODEL,
-            "content": [{"type": "text", "text": "WEAK-ANSWER"}],
-            "stop_reason": "end_turn",
-            "usage": {"input_tokens": 5, "output_tokens": 3},
-        })))
+        .respond_with(complete_turn(EFFICIENT_UPSTREAM_MODEL))
         .expect(1)
         .mount(&efficient)
         .await;
@@ -197,4 +189,85 @@ async fn an_escalation_probe_resolves_to_the_strong_target_once_latched() {
     capable.verify().await;
     efficient.verify().await;
     judge.verify().await;
+}
+
+/// A return policy whose hard limit equals `strong_min_calls`, so the only
+/// judged strong turn is also the last. A delegated child takes it, and the
+/// parent's next probe answers from the weak tier: the count is the session's.
+///
+/// Non-vacuity: drop the `strong_max` check in `observe_escalation` and the
+/// second probe reaches the capable tier.
+#[tokio::test]
+async fn a_childs_last_strong_turn_returns_the_parents_probe_to_the_weak_target() {
+    if !can_bind_loopback() {
+        return;
+    }
+    let _env = env().await;
+    let capable = MockServer::start().await;
+    let efficient = MockServer::start().await;
+    let judge = MockServer::start().await;
+    for (server, model, turns) in [
+        (&efficient, EFFICIENT_UPSTREAM_MODEL, 1),
+        (&capable, CAPABLE_UPSTREAM_MODEL, 2),
+    ] {
+        Mock::given(path("/v1/messages"))
+            .respond_with(complete_turn(model))
+            .expect(turns)
+            .mount(server)
+            .await;
+        count_tokens_mock(1).mount(server).await;
+    }
+    judge_reply_mock(captured_escalation_reply("upstream-judge-a", true), 2)
+        .mount(&judge)
+        .await;
+    let router = format!(
+        "{ESCALATION_ROUTER}\n[escalation.deescalation]\nstrong_min_calls = 2\nstrong_max_calls = 2\nconfirmations = 1\n"
+    );
+    let gateway = start_gateway(lane_config(
+        &capable,
+        &efficient,
+        &[Judge::anthropic("judge-a", &judge)],
+        Entry::Router(&router),
+    ))
+    .await;
+
+    let turn = post(&gateway, user_turn()).await;
+    assert_eq!(source(&turn), "escalation_latch");
+    assert_counted(probe(&gateway, SESSION).await).await;
+    capable_probes(&capable, 1).await;
+
+    let child = [
+        ("x-claude-code-session-id", SESSION),
+        ("x-claude-code-agent-id", AGENT),
+    ];
+    let turn = post_with(&gateway, user_turn(), &child).await;
+    assert_eq!(source(&turn), "escalation_strong");
+    assert_counted(probe(&gateway, SESSION).await).await;
+
+    capable.verify().await;
+    efficient.verify().await;
+    judge.verify().await;
+}
+
+/// How many probes the capable tier has answered so far.
+async fn capable_probes(capable: &MockServer, expected: usize) {
+    let requests = capable.received_requests().await.unwrap();
+    let probes = requests
+        .iter()
+        .filter(|request| request.url.path() == "/v1/messages/count_tokens")
+        .count();
+    assert_eq!(probes, expected);
+}
+
+/// A whole Messages reply: the gated lane judges only a complete turn.
+fn complete_turn(model: &str) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(json!({
+        "id": "msg_turn",
+        "type": "message",
+        "role": "assistant",
+        "model": model,
+        "content": [{"type": "text", "text": "ANSWER"}],
+        "stop_reason": "end_turn",
+        "usage": {"input_tokens": 5, "output_tokens": 3},
+    }))
 }

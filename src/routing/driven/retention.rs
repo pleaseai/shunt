@@ -111,11 +111,31 @@ pub(super) enum Policy {
     ///
     /// libsy keeps the latch in `FallThrough` session state, which
     /// `drive_gated` keys by the session id alone, so a session's parent and
-    /// every child share it, and drops it after [`LATCH_IDLE_TTL`] idle. A completed escalation drive
-    /// that served the latch or confirmed an escalation sets it; any other
-    /// completed outcome — the weak tier served, a fail-open, a fallback, an
-    /// evidence string this build does not know — clears it.
-    EscalationLatch { strong: String },
+    /// every child share it, and drops it after [`LATCH_IDLE_TTL`] idle. [`LatchStep`] says what each
+    /// completed escalation drive did to it.
+    ///
+    /// `strong_max` is a return policy's hard limit. libsy applies it at the
+    /// *start* of a turn, so no outcome announces it: the record counts strong
+    /// turns as libsy does and drops the latch with the last one allowed.
+    EscalationLatch {
+        strong: String,
+        strong_max: Option<u32>,
+    },
+}
+
+/// What one completed escalation drive did to the session's latch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LatchStep {
+    /// The judge confirmed an escalation: the first strong turn.
+    Escalated,
+    /// Another strong turn was served and the session was not released.
+    StrongServed,
+    /// A held strong turn was cut and the weak tier answered instead. libsy
+    /// keeps the session strong and does not count the turn.
+    StrongCut,
+    /// The next turn starts on the weak tier: a weak turn was served, a
+    /// release was confirmed, or the outcome is one this build does not know.
+    Weak,
 }
 
 /// One session's retained target, and when a real drive last showed it.
@@ -123,6 +143,9 @@ pub(super) enum Policy {
 struct Held {
     target: String,
     last_seen: Instant,
+    /// Strong turns libsy has counted since the escalation; `0` outside
+    /// [`Policy::EscalationLatch`].
+    strong_turns: u32,
 }
 
 /// The per-entry record. See [the module docs](self).
@@ -191,27 +214,41 @@ impl Retention {
             Policy::None | Policy::EscalationLatch { .. } => false,
         };
         if let (true, Some(key)) = (reveals, identity_key(hints)) {
-            self.record(key, &decision.target, now);
+            Self::record(self.lock().class_mut(&key), key, &decision.target, 0, now);
         }
     }
 
-    /// Record whether one completed escalation drive left the session latched.
+    /// Record what one completed escalation drive did to the session's latch.
     pub(super) fn observe_escalation(
         &self,
         hints: &RouterContext<'_>,
-        latched: bool,
+        step: LatchStep,
         now: Instant,
     ) {
-        let Policy::EscalationLatch { strong } = &self.policy else {
+        let Policy::EscalationLatch { strong, strong_max } = &self.policy else {
             return;
         };
         let Some(key) = JudgeBudget::session_key(hints) else {
             return;
         };
-        if latched {
-            self.record(key, strong, now);
+        let mut held = self.lock();
+        let class = held.class_mut(&key);
+        // A latched session with no record was evicted here, not by libsy: it
+        // has had at least the turn that escalated it.
+        let counted = class.get(&key).map_or(1, |held| held.strong_turns);
+        let strong_turns = match step {
+            LatchStep::Escalated => 1,
+            LatchStep::StrongServed => counted.saturating_add(1),
+            LatchStep::StrongCut => counted,
+            LatchStep::Weak => {
+                class.remove(&key);
+                return;
+            }
+        };
+        if strong_max.is_some_and(|max| strong_turns >= max) {
+            class.remove(&key);
         } else {
-            self.lock().class_mut(&key).remove(&key);
+            Self::record(class, key, strong, strong_turns, now);
         }
     }
 
@@ -245,9 +282,13 @@ impl Retention {
         })
     }
 
-    fn record(&self, key: BudgetKey, target: &str, now: Instant) {
-        let mut held = self.lock();
-        let class = held.class_mut(&key);
+    fn record(
+        class: &mut HashMap<BudgetKey, Held>,
+        key: BudgetKey,
+        target: &str,
+        strong_turns: u32,
+        now: Instant,
+    ) {
         if class.len() >= HARD_CAP && !class.contains_key(&key) {
             evict_idlest(class);
         }
@@ -256,6 +297,7 @@ impl Retention {
             Held {
                 target: target.to_string(),
                 last_seen: now,
+                strong_turns,
             },
         );
     }

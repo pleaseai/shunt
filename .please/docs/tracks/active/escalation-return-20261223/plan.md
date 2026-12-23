@@ -69,7 +69,7 @@ The spec's Out of Scope list applies. Considered and not built:
   Validation: a judge error, timeout, or unusable reply serves the completed strong turn, counts it, and restarts the release streak; with the allowance spent, a due strong turn reaches the upstream once, streams live, makes no judge call, and the hard limit still returns the session; when a concurrent turn takes the last judge call, the held strong turn is still served.
   Method: `cargo test --test buffer_replay`
   STOP: libsy does not advance its strong-turn counter for a placeholder response followed by an unparseable verdict
-- [ ] T004 Answer probes with the model the next turn starts on (depends on T002) (file: src/routing/driven/retention.rs) [FR-7, AC-012, AC-013, AC-014]
+- [x] T004 Answer probes with the model the next turn starts on (depends on T002) (file: src/routing/driven/retention.rs) [FR-7, AC-012, AC-013, AC-014]
   Validation: `count_tokens` names strong after an unreleased strong turn, a cut strong turn, and a failed judge call, and weak after a confirmed release and after the last strong turn the hard limit allows, including when the hard limit equals `strong_min_calls`; a delegated child's turn counts for the parent's session; an idle-expired record starts its count again; probes make no model call and change nothing.
   Method: `cargo test --test driven_lane` and `cargo test --lib routing::driven::retention`
 - [ ] T005 Document the policy and its costs (file: site/src/content/docs/guides/escalation.mdx) [FR-10, AC-017]
@@ -126,7 +126,8 @@ The spec's Out of Scope list applies. Considered and not built:
   Evidence: cargo test --test buffer_replay 42 passed; cargo test --lib routing::driven 27 passed; real gateway against a mock upstream: escalate, judged strong turn, release, weak turn (stream and JSON)
 - [x] (2026-12-23 14:46 KST) T003
   Evidence: cargo test --test buffer_replay 44 passed; cargo test --lib routing::driven 28 passed; real gateway: a failed judge call serves and counts the strong turn, a spent allowance streams live and the hard limit still returns the session; STOP condition not met
-- [ ] T004
+- [x] (2026-12-23 14:56 KST) T004
+  Evidence: cargo test --test driven_lane 25 passed; cargo test --lib routing::driven 29 passed (retention included); cargo test --test buffer_replay 44 passed with a probe before every turn; real gateway probes match the next turn
 - [ ] T005
 
 ## Decision Log

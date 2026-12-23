@@ -7,14 +7,15 @@ use std::time::Duration;
 
 use reqwest::StatusCode;
 use serde_json::{json, Value};
-use wiremock::{MockServer, ResponseTemplate};
+use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 
 use super::harness::{
     anthropic_json, anthropic_sse, anthropic_sse_truncated, escalation_router, gated_config,
     header, judge_text, messages_mock, post, sse_events, sse_reply, streamed_text, Tiers,
 };
 use super::judge_harness::{
-    can_bind_loopback, env, start_gateway, CAPABLE_UPSTREAM_MODEL, EFFICIENT_UPSTREAM_MODEL,
+    can_bind_loopback, client, env, start_gateway, TestGateway, CAPABLE_UPSTREAM_MODEL,
+    CLIENT_TOKEN, EFFICIENT_UPSTREAM_MODEL, ROUTER_ID, SESSION,
 };
 
 const WEAK: &str = "efficient-alias";
@@ -55,6 +56,15 @@ impl Turn {
     fn weak_called(&self) -> bool {
         self.tier == WEAK || (self.source == "escalation_latch" && self.judge.is_some())
     }
+
+    /// The tier the turn calls first, which is not always the one that serves.
+    fn starts_on(&self) -> &'static str {
+        if self.strong.is_some() || !self.weak_called() {
+            STRONG
+        } else {
+            WEAK
+        }
+    }
 }
 
 /// The judge says the session needs the strong tier.
@@ -85,8 +95,36 @@ fn router_with(keys: &str, policy: &str) -> String {
     )
 }
 
-/// Sends `turns` in one session and checks each answer, and that no tier and
-/// no judge was called more or less often than the turns say.
+/// A tier's `count_tokens` answer, which names the tier.
+fn count_tokens_mock(tier: &str) -> Mock {
+    Mock::given(path("/v1/messages/count_tokens"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"input_tokens": tier.len()})))
+}
+
+/// The tier a `count_tokens` probe on the session resolves to.
+async fn probed_tier(gateway: &TestGateway) -> &'static str {
+    let response = client()
+        .post(format!("{}/v1/messages/count_tokens", gateway.base_url))
+        .header("content-type", "application/json")
+        .header("x-shunt-token", CLIENT_TOKEN)
+        .header("x-claude-code-session-id", SESSION)
+        .body(
+            json!({"model": ROUTER_ID, "messages": [{"role": "user", "content": "hi"}]})
+                .to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    let counted: Value = response.json().await.unwrap();
+    [WEAK, STRONG]
+        .into_iter()
+        .find(|tier| counted["input_tokens"] == tier.len())
+        .expect("a tier answered the probe")
+}
+
+/// Sends `turns` in one session and checks each answer, that no tier and no
+/// judge was called more or less often than the turns say, and that a probe
+/// sent before each turn names the tier that turn then starts on.
 async fn assert_turns(router: &str, stream: bool, turns: Vec<Turn>) {
     if !can_bind_loopback() {
         return;
@@ -112,6 +150,8 @@ async fn assert_turns(router: &str, stream: bool, turns: Vec<Turn>) {
     )
     .mount(&efficient)
     .await;
+    count_tokens_mock(WEAK).mount(&efficient).await;
+    count_tokens_mock(STRONG).mount(&strong).await;
     for turn in &turns {
         if turn.tier == STRONG || turn.strong.is_some() {
             let reply = turn
@@ -136,6 +176,8 @@ async fn assert_turns(router: &str, stream: bool, turns: Vec<Turn>) {
 
     for (index, turn) in turns.iter().enumerate() {
         let at = format!("turn {}, stream={stream}", index + 1);
+        let probed = probed_tier(&gateway).await;
+        assert_eq!(probed, turn.starts_on(), "the probe before {at}");
         let response = post(&gateway, stream).await;
         assert_eq!(response.status(), turn.status, "{at}");
         assert_eq!(

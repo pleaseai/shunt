@@ -40,9 +40,10 @@ use switchyard_libsy::{drive as libsy_drive, LibsyError, RoutingOutcome};
 use switchyard_protocol::{LlmRequest, Request};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
-use evidence::{read_evidence, FirstCall, JudgeReading};
+use evidence::{latch_step, read_evidence, FirstCall, JudgeReading};
 
 use super::drive::{reserve, DriveNotes};
+use super::retention::LatchStep;
 use super::{budget::JudgeBudget, DrivenEntry, GatedKind};
 use crate::config::CallBounds;
 use crate::error::ShuntError;
@@ -344,14 +345,12 @@ fn decide(
     let served_retained = outcome.response.is_some();
     let (source, reading) = read_evidence(kind, first_call, served_retained, evidence);
     if kind == GatedKind::Escalation {
-        // Whether libsy's session state now holds the latch, for a probe to
-        // read without driving (issue #647): set by a latched replay or a
-        // confirmed escalation, cleared by every other completed outcome.
-        let latched = source == RouteSource::EscalationLatch
-            && matches!(reading, JudgeReading::Retained | JudgeReading::Decided);
+        // What libsy's session state now holds, for a probe to read without
+        // driving (issue #647).
+        let step = latch_step(first_call, source, reading, evidence);
         entry
             .retention
-            .observe_escalation(hints, latched, Instant::now());
+            .observe_escalation(hints, step, Instant::now());
     }
     let judge_outcome = match reading {
         JudgeReading::Decided => Some("decided"),
@@ -411,7 +410,7 @@ fn replay_unjudged(
 ) -> GatedDecision {
     entry
         .retention
-        .observe_escalation(hints, false, Instant::now());
+        .observe_escalation(hints, LatchStep::Weak, Instant::now());
     GatedDecision::Replay {
         turn,
         target: entry.fail_open.clone(),

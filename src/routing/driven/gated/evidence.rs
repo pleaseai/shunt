@@ -31,6 +31,7 @@
 
 use serde_json::Value;
 
+use crate::routing::driven::retention::LatchStep;
 use crate::routing::driven::GatedKind;
 use crate::routing::outcome::RouteSource;
 
@@ -113,5 +114,29 @@ pub(super) fn read_evidence(
             (Some("advisor"), Some("redo")) => (RouteSource::AdvisorRedo, JudgeReading::Decided),
             _ => (RouteSource::AdvisorExhausted, JudgeReading::Unrecorded),
         },
+    }
+}
+
+/// What a completed escalation drive did to the session's latch, from the same
+/// facts. A strong turn reads `deescalate` only once its release is confirmed;
+/// short of that libsy overwrites the verdict with `pending`.
+pub(super) fn latch_step(
+    first: FirstCall,
+    source: RouteSource,
+    reading: JudgeReading,
+    evidence: Option<&Value>,
+) -> LatchStep {
+    let released = evidence
+        .and_then(|evidence| evidence.get("verdict"))
+        .and_then(Value::as_str)
+        == Some("deescalate");
+    match (first, source, reading) {
+        (FirstCall::StrongHeld, RouteSource::EscalationFallback, _) => LatchStep::StrongCut,
+        (FirstCall::StrongHeld | FirstCall::StrongUnheld, _, _) if !released => {
+            LatchStep::StrongServed
+        }
+        (_, RouteSource::EscalationLatch, JudgeReading::Retained) => LatchStep::StrongServed,
+        (_, RouteSource::EscalationLatch, JudgeReading::Decided) => LatchStep::Escalated,
+        _ => LatchStep::Weak,
     }
 }
