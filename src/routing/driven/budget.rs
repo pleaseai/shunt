@@ -234,7 +234,10 @@ impl JudgeBudget {
 
     /// Calls already made for this key. `0` for an untracked request, which is
     /// what gives it the per-request allowance.
-    #[cfg(test)]
+    ///
+    /// A hint, not a reservation: only [`Self::try_charge`] decides whether a
+    /// call is made. A gated drive reads it to learn that a strong turn cannot
+    /// be judged, so that the turn streams live instead of being held.
     pub(crate) fn used(&self, key: Option<&BudgetKey>) -> u32 {
         let Some(key) = key else {
             return 0;

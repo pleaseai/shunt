@@ -359,6 +359,11 @@ fn classifier_policy(classifier: &ShuntClassifierConfig) -> Policy {
     match classifier {
         ShuntClassifierConfig::Escalation(escalation) => Policy::EscalationLatch {
             strong: escalation.strong_target.clone(),
+            strong_max: escalation
+                .escalation
+                .deescalation
+                .as_ref()
+                .and_then(|policy| policy.strong_max_calls),
         },
         _ => trigger_policy(classifier.classify_trigger()),
     }

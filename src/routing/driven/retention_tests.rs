@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use switchyard_libsy::DecisionSource;
 
 use super::drive::DrivenDecision;
-use super::retention::{Policy, Retained, Retention};
+use super::retention::{LatchStep, Policy, Retained, Retention};
 use crate::routing::context::{RequestClass, RouterContext};
 use crate::routing::outcome::RouteSource;
 use crate::routing::stage::{StageSource, StageTier};
@@ -200,6 +200,7 @@ fn a_composite_records_only_the_outcomes_that_reveal_its_tier() {
 fn an_escalation_latch_is_per_session_cleared_and_idle_expired() {
     let retention = Retention::new(Policy::EscalationLatch {
         strong: "strong".to_string(),
+        strong_max: None,
     });
     let start = Instant::now();
     let parent = hints(Some("session-a"), None, None);
@@ -209,7 +210,7 @@ fn an_escalation_latch_is_per_session_cleared_and_idle_expired() {
         Some(RequestClass::Subagent),
     );
 
-    retention.observe_escalation(&parent, true, start);
+    retention.observe_escalation(&parent, LatchStep::Escalated, start);
     assert_eq!(
         retention.held(&parent, start),
         retained("strong", RouteSource::EscalationLatch)
@@ -220,14 +221,14 @@ fn an_escalation_latch_is_per_session_cleared_and_idle_expired() {
         "a child of the same session shares the latch"
     );
 
-    retention.observe_escalation(&child, false, start);
+    retention.observe_escalation(&child, LatchStep::Weak, start);
     assert_eq!(
         retention.held(&parent, start),
         None,
         "a weak outcome clears it"
     );
 
-    retention.observe_escalation(&parent, true, start);
+    retention.observe_escalation(&parent, LatchStep::Escalated, start);
     let hour = Duration::from_secs(60 * 60);
     assert!(
         retention.held(&parent, start + hour).is_some(),
@@ -247,6 +248,52 @@ fn an_escalation_latch_is_per_session_cleared_and_idle_expired() {
     );
 }
 
+/// With a hard limit the record counts strong turns as libsy does: a child's
+/// turn counts for the session, a cut turn does not, an escalation starts the
+/// count again, and the last turn the limit allows drops the latch.
+///
+/// Non-vacuity: count `StrongCut` and the third step goes red; keep the count
+/// on `Escalated` and the second session half does.
+#[test]
+fn an_escalation_latch_ends_with_the_last_strong_turn_the_limit_allows() {
+    use LatchStep::{Escalated, StrongCut, StrongServed};
+    let start = Instant::now();
+    let parent = hints(Some("session-a"), None, None);
+    let child = hints(
+        Some("session-a"),
+        Some("agent-1"),
+        Some(RequestClass::Subagent),
+    );
+    let limited = |max| {
+        Retention::new(Policy::EscalationLatch {
+            strong: "strong".to_string(),
+            strong_max: Some(max),
+        })
+    };
+
+    let retention = limited(3);
+    let idle = start + Duration::from_secs(60 * 60 + 1);
+    for (now, turn, step, strong) in [
+        (start, &parent, Escalated, true),
+        (start, &child, StrongServed, true),
+        (start, &parent, StrongCut, true),
+        (start, &parent, StrongServed, false),
+        (start, &parent, Escalated, true),
+        (start, &parent, StrongServed, true),
+        // The session went idle, so libsy dropped its count with the latch.
+        (idle, &parent, Escalated, true),
+        (idle, &parent, StrongServed, true),
+        (idle, &parent, StrongServed, false),
+    ] {
+        retention.observe_escalation(turn, step, now);
+        assert_eq!(retention.held(&parent, now).is_some(), strong, "{step:?}");
+    }
+
+    let only_the_escalation = limited(1);
+    only_the_escalation.observe_escalation(&parent, Escalated, start);
+    assert_eq!(only_the_escalation.held(&parent, start), None);
+}
+
 /// `every_request` and `advisor` retain nothing a probe could read.
 ///
 /// Non-vacuity: return `true` for `Policy::None` in `observe`'s `reveals` and
@@ -257,7 +304,7 @@ fn the_none_policy_never_holds_anything() {
     let now = Instant::now();
     let hints = hints(Some("session-a"), None, None);
     retention.observe(&hints, &decision("weak", RouteSource::Driven), true, now);
-    retention.observe_escalation(&hints, true, now);
+    retention.observe_escalation(&hints, LatchStep::Escalated, now);
     assert_eq!(retention.held(&hints, now), None);
     assert_eq!(retention.len(), 0);
 }

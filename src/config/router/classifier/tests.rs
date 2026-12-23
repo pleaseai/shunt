@@ -302,6 +302,92 @@ fn zero_confirmations_is_rejected_as_a_build_failure() {
     );
 }
 
+/// The escalation example with a return policy appended.
+fn with_return_policy(policy: &str) -> String {
+    format!("{ESCALATION}\n[escalation.deescalation]\n{policy}")
+}
+
+/// The return policy loads, round-trips, reaches libsy whole, and builds.
+#[test]
+fn the_return_policy_round_trips() {
+    let (parsed, _) = round_trip(&with_return_policy(
+        "strong_min_calls = 3\nstrong_max_calls = 8\nconfirmations = 2\nweak_cooldown_calls = 4\n",
+    ));
+    let RouterConfig::LlmClassifier(LlmClassifierConfig::Escalation(escalation)) = &parsed else {
+        panic!("escalation mode, got {parsed:?}");
+    };
+    let policy = escalation
+        .escalation
+        .to_libsy()
+        .deescalation
+        .expect("the policy reaches libsy");
+    assert_eq!(
+        (
+            policy.strong_min_calls,
+            policy.strong_max_calls,
+            policy.confirmations,
+            policy.weak_cooldown_calls
+        ),
+        (3, Some(8), 2, 4)
+    );
+    validate(parsed).expect("the return policy validates");
+}
+
+/// The two optional keys default to "no limit" and "no cooldown".
+#[test]
+fn the_return_policy_defaults_its_optional_keys() {
+    let (parsed, emitted) = round_trip(&with_return_policy(
+        "strong_min_calls = 2\nconfirmations = 1\n",
+    ));
+    let RouterConfig::LlmClassifier(LlmClassifierConfig::Escalation(escalation)) = &parsed else {
+        panic!("escalation mode, got {parsed:?}");
+    };
+    let policy = escalation.escalation.deescalation.expect("a policy");
+    assert_eq!(policy.strong_max_calls, None);
+    assert_eq!(policy.weak_cooldown_calls, 0);
+    assert!(!emitted.contains("strong_max_calls"), "{emitted}");
+    validate(parsed).expect("the shortest policy validates");
+}
+
+/// A required key that is missing is refused at the parse, and a value that
+/// could never release or never hold is refused by libsy's constructor. Each
+/// error names the key.
+#[test]
+fn an_invalid_return_policy_names_the_key_at_fault() {
+    for (policy, key) in [
+        ("confirmations = 1\n", "strong_min_calls"),
+        ("strong_min_calls = 2\n", "confirmations"),
+        (
+            "strong_min_calls = 2\nconfirmations = 1\nstreak = 3\n",
+            "streak",
+        ),
+    ] {
+        let error = parse(&with_return_policy(policy)).unwrap_err();
+        assert!(error.to_string().contains(key), "{policy}: {error}");
+    }
+    for (policy, key) in [
+        (
+            "strong_min_calls = 0\nconfirmations = 1\n",
+            "deescalation.strong_min_calls",
+        ),
+        (
+            "strong_min_calls = 2\nconfirmations = 0\n",
+            "deescalation.confirmations",
+        ),
+        (
+            "strong_min_calls = 3\nstrong_max_calls = 2\nconfirmations = 1\n",
+            "deescalation.strong_max_calls",
+        ),
+    ] {
+        let error = validate(fixture(&with_return_policy(policy))).unwrap_err();
+        assert!(
+            matches!(&error, ConfigError::DrivenRouterBuild { .. })
+                && error.to_string().contains(key),
+            "{policy}: {error}"
+        );
+    }
+}
+
 #[test]
 fn a_stray_key_is_rejected() {
     let error = parse(&format!("{CAPABILITY}picker = \"efficient_first\"\n")).unwrap_err();

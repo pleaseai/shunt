@@ -1157,9 +1157,12 @@ target) otherwise:
   `default_target`'s first model).
 - `composite`: the retained tier's target, else `stage.efficient_target` (the
   picker default). A probe does not score signals.
-- `escalation`: `strong_target` when the session is latched — its last real
-  turn was served by the latch or by a confirmed escalation — else
-  `weak_target`. The latch is per session and shared by the session's delegated
+- `escalation`: the target the session's next turn starts on: `strong_target`
+  when the session is latched, else `weak_target`. Under a return policy the
+  latch also ends with a confirmed release and with the last strong turn
+  `strong_max_calls` allows. No outcome announces the latter, because libsy
+  applies the limit at the start of the next turn, so the probe record counts
+  strong turns as libsy does. The latch is per session and shared by the session's delegated
   children. A probe treats it as expired after an hour idle, the age at which
   upstream's hourly sweep may drop the session's state. Upstream keeps it until
   its next sweep, so for up to another hour a probe can answer from
@@ -1204,6 +1207,12 @@ real turn's routing:
 - **Abandoned drives.** A drive shunt stops waiting for (a timeout, a client
   that disconnects) after libsy has written its state records nothing. The next
   completed turn records it.
+
+The next completed turn does not restore one thing: the strong turns an
+`escalation` record loses to an eviction or an abandoned drive. Under
+`strong_max_calls` the record's count is then too low, so a probe can name
+`strong_target` after the hard limit has returned the session. That lasts until
+a completed weak turn clears the record or a new escalation replaces it.
 
 The body-less surfaces are unchanged: `GET /routes`, `/v1/models` discovery,
 and `shunt check` have no transcript to judge, so a driven entry reports
@@ -1363,6 +1372,11 @@ weak_target = "claude-sonnet-4-6"      # served before the latch
 confirmations = 2                      # consecutive same-category escalate verdicts to latch; above 1 needs a session id
 recent_turn_window = 28
 window_message_chars = 500             # at least 50
+# [models.router.escalation.deescalation] # optional return policy; absent = the latch is permanent
+# strong_min_calls = 4                 # required; the strong turn judging starts at (the latching turn is 1)
+# strong_max_calls = 12                # unset = no hard limit; at least strong_min_calls
+# confirmations = 2                    # required; consecutive release verdicts
+# weak_cooldown_calls = 0              # unjudged weak turns after a forced return
 
 [[models]]
 id = "claude-reviewed"
@@ -1413,7 +1427,7 @@ per-request allowance for sessionless callers.
 
 | Entry | Gated (buffered) | Live (streamed as before) |
 | :-- | :-- | :-- |
-| `escalation` | The weak turn, on a session that has not latched | Every turn after the latch, served by `strong_target`; the strong call that replaces a discarded weak turn |
+| `escalation` | The weak turn, on a session that has not latched; under a return policy, every strong turn from `strong_min_calls` on, while `max_judge_calls` is not spent | All other turns after the latch, served by `strong_target`; the strong call that replaces a discarded weak turn; the weak call that replaces a cut strong turn |
 | `advisor` | Every executor turn while the session still has review budget and fewer than three failed advisor consults | Every turn once `max_reviews` is spent or the advisor has failed three consults (a failed consult refunds its review); the executor's re-run after a REDO |
 
 The advisor gates every executor turn in a session that has budget left and
@@ -1422,6 +1436,42 @@ The algorithm cannot know whether a turn trips `gate_trigger` until the turn is
 complete — `no_tool_call` is a property of how the turn ends — so it holds each
 one and releases the ones that do not trip it without a review. Once the budget is spent, libsy routes to the
 executor with no gate at all, and shunt streams that turn live.
+
+### Returning to the weak target
+
+`[models.router.escalation.deescalation]` (issue #940) is libsy's
+`DeescalationConfig`, validated at load by libsy's own constructor. libsy keeps
+the counters; shunt decides how each strong turn reaches the client and fills
+two gaps.
+
+- **A strong turn whose judge fails is counted.** libsy writes the strong-turn
+  count only after the judge answers, and a failed call ends the drive before
+  that, so a session with a broken judge would never reach `strong_max_calls`.
+  shunt records the failure and answers libsy with a reply that holds no verdict.
+  libsy reads it as ambiguous: the turn is counted, the release streak restarts,
+  and the completed strong turn is replayed.
+- **A strong turn that cannot be judged is not held.** When `max_judge_calls` is
+  spent as a due strong turn starts, shunt makes no gated call, hands libsy the
+  same placeholder so the turn is still counted, and dispatches the strong target
+  live. If a concurrent turn takes the last call after the strong turn was held,
+  the held turn is replayed.
+
+A cut held strong turn is not counted, as upstream: the client received the weak
+target's answer, and the next turn starts on the strong target. A strong turn
+served live still counts if it is cut, and gets no weak retry. A non-2xx answer
+to a held strong turn is relayed and changes nothing, a context-window refusal
+included.
+
+Costs: a judged strong turn does not stream live; libsy holds a session's state
+for the whole drive, so the session's other turns, its delegated children's
+included, queue behind a held one; and weak and strong judge calls share one
+per-agent `max_judge_calls` allowance (delegated turns with no agent id share
+one), which is never refunded. Once one agent's is spent, its turns go unjudged
+and its strong turns stream live, but an agent with allowance left can still
+escalate or release the shared session. When none has any left, only
+`strong_max_calls` returns it. The policy needs a session id.
+With it on, libsy appends its reversible-routing instructions to the judge
+prompt, a custom one included.
 
 ### Capture, terminality, and replay
 
@@ -1553,10 +1603,11 @@ from a live one.
 
 | Label | Entry | What happened | Delivery |
 | :-- | :-- | :-- | :-- |
-| `escalation_weak` | escalation | The judge let the weak turn through: it declined, or the escalate streak is still below `confirmations` | Replayed |
+| `escalation_weak` | escalation | The judge let the weak turn through: it declined, or the escalate streak is still below `confirmations`. Also a cooldown turn after a forced return, which is not judged | Replayed |
 | `escalation_latch` | escalation | The session latched, on this turn or an earlier one, so the strong target served the turn | Live |
-| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. The judge was not called | Live |
-| `classifier_fail_open` | escalation | The judge failed after a complete weak turn, so the weak turn was served | Replayed |
+| `escalation_strong` | escalation | Under a return policy, the strong turn was held and judged. It is served whatever the verdict | Replayed |
+| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. Also a held strong turn that was cut before it completed, served by the weak target. The judge was not called | Live |
+| `classifier_fail_open` | escalation | The judge failed after a complete held turn, weak or strong, so that turn was served | Replayed |
 | `advisor_approve` | advisor | The executor turn was reviewed and APPROVEd | Replayed |
 | `advisor_pass` | advisor | The executor turn was served without a review: it did not trip the gate (for example, it ends in a tool call), or no review could be reserved | Replayed |
 | `advisor_fail_open` | advisor | The review failed after a complete executor turn, so the turn was served | Replayed |
@@ -1579,8 +1630,12 @@ response:
 | `{"source": "escalation", "verdict": "escalate"}` (streak confirmed on this turn) | no response | `escalation_latch` |
 | `{"source": "escalation", "verdict": "continue"}` (the judge declined) | the weak turn | `escalation_weak` |
 | `{"source": "escalation", "verdict": "pending"}` (escalate, streak below `confirmations`) | the weak turn | `escalation_weak` |
+| `{"source": "deescalation", "verdict": "cooldown"}` (no judge call) | the weak turn | `escalation_weak` |
+| `{"source": "escalation", "verdict": …}`: `retain`, `pending` (release streak below `confirmations`), or `deescalate` (release confirmed) | the strong turn | `escalation_strong` |
+| `{"source": "fail_open", "reason_code": …}` | the strong turn | `classifier_fail_open` |
+| any, when `max_judge_calls` was spent as the strong turn started | shunt's placeholder | `escalation_latch` |
 | `{"source": "fail_open", "reason_code": …}` from the judge (an unreadable verdict), or an error after the weak turn was retained (a failed or refused judge call) | the weak turn | `classifier_fail_open` |
-| `{"source": "fallback", "reason_code": …}`, or a weak turn shunt cut before its marker | no response | `escalation_fallback` |
+| `{"source": "fallback", "reason_code": …}`, or a held turn shunt cut before its marker | no response | `escalation_fallback` |
 | `{"source": "advisor", "verdict": "approve"}` | the executor turn | `advisor_approve` |
 | `{"source": "advisor", "verdict": "fail_open"}` | the executor turn | `advisor_fail_open` |
 | `{"source": "advisor", "verdict": "redo"}` | no response; a rewritten request | `advisor_redo` |
@@ -1600,11 +1655,11 @@ served.
 
 | What fails | `escalation` | `advisor` |
 | :-- | :-- | :-- |
-| The gated turn crosses a `gated_*` bound | Discarded before any header is committed; the strong target serves the turn live (`escalation_fallback`) | Discarded before any header is committed; the request fails with a gateway-owned `502` in the Anthropic error shape (`gated_error`) |
+| The gated turn crosses a `gated_*` bound | Discarded before any header is committed; the strong target serves the turn live (`escalation_fallback`). A held strong turn is replaced by the weak target, uncounted | Discarded before any header is committed; the request fails with a gateway-owned `502` in the Anthropic error shape (`gated_error`) |
 | The gated turn ends before its terminal marker | As above | As above. Not a REDO and not a failover attempt: the upstream answered `2xx` and the client never saw it |
-| The gated call's upstream refuses the turn as too long for its context window (a `400`, see below) | The strong target serves the turn live (`escalation_fallback`) | Relayed unchanged (`gated_error`), so a harness can compact |
+| The gated call's upstream refuses the turn as too long for its context window (a `400`, see below) | The strong target serves the turn live (`escalation_fallback`). On a held strong turn, relayed unchanged (`gated_error`) | Relayed unchanged (`gated_error`), so a harness can compact |
 | The gated call's upstream answers any other non-2xx | Relayed to the client unchanged, as a live turn would be, `retry-after` included, from a `chatgpt_oauth` account pool that ran out of accounts too (`gated_error`) | Relayed unchanged (`gated_error`) |
-| The judge or review fails after a complete turn — timeout, oversized, unparseable, upstream error, or `max_judge_calls` spent | The algorithm's `fail_open` outcome: the weak turn is replayed (`classifier_fail_open`) | With `fail_open = true` (the default), the executor turn is replayed (`advisor_fail_open`). With `fail_open = false`, the request fails with a gateway-owned `502` (`gated_error`), including when `max_judge_calls` refused the review; the failed review is still recorded under its outcome — e.g. `upstream_error` or `timeout`, or `budget_exhausted` when `max_judge_calls` refused it |
+| The judge or review fails after a complete turn — timeout, oversized, unparseable, upstream error, or `max_judge_calls` spent | The algorithm's `fail_open` outcome: the held turn is replayed (`classifier_fail_open`); a strong one is also counted | With `fail_open = true` (the default), the executor turn is replayed (`advisor_fail_open`). With `fail_open = false`, the request fails with a gateway-owned `502` (`gated_error`), including when `max_judge_calls` refused the review; the failed review is still recorded under its outcome — e.g. `upstream_error` or `timeout`, or `budget_exhausted` when `max_judge_calls` refused it |
 
 **A context-window refusal (issue #654).** libsy's own client types a `400`
 naming the context window as `ContextWindowExceeded` rather than a generic HTTP

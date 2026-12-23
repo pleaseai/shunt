@@ -3,8 +3,9 @@
 //! libsy's own client types that refusal as
 //! `LlmClientError::ContextWindowExceeded` rather than a generic
 //! `UpstreamHttp`, and the pinned algorithms branch on it: `escalation` falls
-//! back to its strong target, and `advisor` propagates it so the host can
-//! relay the `400` a harness compacts on. Hosting libsy, shunt serves the
+//! back from an overflowing weak turn to its strong target but propagates a
+//! held strong turn's overflow, as `advisor` does any, so the host can relay
+//! the `400` a harness compacts on. Hosting libsy, shunt serves the
 //! gated call itself, so the typing has to happen here or the escalation
 //! fallback never runs.
 //!

@@ -11,8 +11,9 @@
 //! [`collect_bounded`] is the judge side: one non-streaming reply, refused the
 //! moment it passes its cap rather than after it is buffered.
 //! [`bound_stream`] is the retained-turn side: the streaming body of a gated
-//! `escalation` weak turn or `advisor` executor turn
-//! ([`super::gated`]), which is held whole before any of it is served.
+//! `escalation` turn (weak, or strong under a return policy) or `advisor`
+//! executor turn ([`super::gated`]), which is held whole before any of it is
+//! served.
 
 use std::borrow::Cow;
 use std::time::Duration;

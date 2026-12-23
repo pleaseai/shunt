@@ -206,8 +206,12 @@ pub struct EscalationClassifierConfig {
     /// Served once the session latches, and whenever the weak turn cannot be
     /// retained whole.
     pub strong_target: String,
-    /// Answers every turn before the latch. Its turn is the gated one: made in
-    /// the caller's own `stream` mode, retained, and replayed after the verdict.
+    /// Answers every turn before the latch. Its turn is gated: made in the
+    /// caller's own `stream` mode, retained, and replayed after the verdict.
+    /// With an `escalation.deescalation` table it also answers after a return
+    /// and in place of a cut held strong turn, and later strong turns from
+    /// `strong_min_calls` on are gated too, unless the judge allowance is
+    /// already spent when the turn starts.
     pub weak_target: String,
     /// Replaces the packaged trajectory prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -252,6 +256,42 @@ pub struct EscalationJudgeTable {
     pub recent_turn_window: usize,
     /// Per-message character cap inside that window.
     pub window_message_chars: usize,
+    /// `[models.router.escalation.deescalation]` — the return policy. `None`
+    /// keeps an escalated session on the strong tier for good.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deescalation: Option<DeescalationTable>,
+}
+
+/// `[models.router.escalation.deescalation]`: when an escalated session goes
+/// back to the weak tier. Upstream's names and defaults, in shunt's own type
+/// for the reason [`EscalationJudgeTable`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeescalationTable {
+    /// The strong turn from which the judge may release the session, counting
+    /// the escalating turn as the first. Earlier strong turns stream live.
+    pub strong_min_calls: u32,
+    /// Strong turns after which the session returns without a verdict. Omitted
+    /// means no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strong_max_calls: Option<u32>,
+    /// Consecutive release verdicts that return the session.
+    pub confirmations: u32,
+    /// Weak turns served without judging after `strong_max_calls` returned the
+    /// session.
+    #[serde(default)]
+    pub weak_cooldown_calls: u32,
+}
+
+impl DeescalationTable {
+    fn to_libsy(self) -> switchyard_libsy::DeescalationConfig {
+        switchyard_libsy::DeescalationConfig {
+            strong_min_calls: self.strong_min_calls,
+            strong_max_calls: self.strong_max_calls,
+            confirmations: self.confirmations,
+            weak_cooldown_calls: self.weak_cooldown_calls,
+        }
+    }
 }
 
 impl Default for EscalationJudgeTable {
@@ -260,20 +300,23 @@ impl Default for EscalationJudgeTable {
             confirmations: 2,
             recent_turn_window: 28,
             window_message_chars: 500,
+            deescalation: None,
         }
     }
 }
 
 impl EscalationJudgeTable {
     /// libsy's own settings. Its constructor is what validates them (`0`
-    /// confirmations, an empty window, a sub-50 character cap), so a bad value
-    /// fails `shunt check` quoting upstream's message.
+    /// confirmations, an empty window, a sub-50 character cap, and in a return
+    /// policy a `0` `strong_min_calls` or `confirmations`, or a
+    /// `strong_max_calls` below `strong_min_calls`), so a bad value fails
+    /// `shunt check` quoting upstream's message.
     pub fn to_libsy(self) -> switchyard_libsy::EscalationJudgeConfig {
         switchyard_libsy::EscalationJudgeConfig {
             confirmations: self.confirmations,
             recent_turn_window: self.recent_turn_window,
             window_message_chars: self.window_message_chars,
-            deescalation: None,
+            deescalation: self.deescalation.map(DeescalationTable::to_libsy),
         }
     }
 
@@ -426,8 +469,11 @@ impl LlmClassifierConfig {
         }
     }
 
-    /// The trigger, whichever mode carries it. Escalation has no key: it
-    /// judges every turn that is not latched, which is `every_request`.
+    /// The trigger, whichever mode carries it. Escalation has no key: without
+    /// a return policy it judges every turn that is not latched, and with one
+    /// it also judges strong turns from `strong_min_calls` on and skips
+    /// cooldown turns. It retains no verdict by affinity, which is
+    /// `every_request`.
     pub fn classify_trigger(&self) -> ClassifyTrigger {
         match self {
             Self::Capability(capability) => capability.classify_trigger,

@@ -34,7 +34,7 @@ pub use bounds::{
 };
 pub use classifier::{
     CapabilityClassifierConfig, ClassifierPolicy, ClassifyTrigger, CustomClassifierConfig,
-    EscalationClassifierConfig, EscalationJudgeTable, LlmClassifierConfig,
+    DeescalationTable, EscalationClassifierConfig, EscalationJudgeTable, LlmClassifierConfig,
     DEFAULT_MAX_OUTPUT_TOKENS,
 };
 pub use composite::{

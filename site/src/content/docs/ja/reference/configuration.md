@@ -874,7 +874,7 @@ policy = { type = "target_selector", selector = "/target" }
 
 `llm_classifier` の 3 つ目のモードは、各セッションを `weak_target` で始め、各ターンを
 留め置いて、**完成した**ターンをジャッジに判定させます。同じ種類の失敗について新しい証拠を
-挙げる昇格の判定が `confirmations` 回続くとセッションが固定され、そのターンと以後のすべてのターンを `strong_target` が提供します。
+挙げる昇格の判定が `confirmations` 回続くとセッションが固定され、そのターンと以後のすべてのターンを `strong_target` が提供します。復帰ポリシーを置くと、セッションを元に戻せます。
 [エスカレーションガイド](/ja/guides/escalation/)を参照してください。
 
 ```toml
@@ -894,6 +894,12 @@ weak_target = "claude-sonnet-4-6"
 confirmations = 2
 # recent_turn_window = 28
 # window_message_chars = 500
+
+# [models.router.escalation.deescalation]   # 任意の復帰ポリシー
+# strong_min_calls = 4
+# strong_max_calls = 12
+# confirmations = 2
+# weak_cooldown_calls = 2
 ```
 
 | キー | 既定値 | 意味 |
@@ -908,12 +914,22 @@ confirmations = 2
 | `escalation.confirmations` | `2` | 固定に必要な、連続した昇格判定の数。各判定は同じ種類の失敗について新しい証拠を挙げる必要があります。最低でも `1`。`1` より大きい値にはセッション id が必要です。ないと毎ターンが 0 から始まり、セッションはいつまでも固定されません |
 | `escalation.recent_turn_window` | `28` | ジャッジに見せる直近のメッセージ数。最低でも `1` |
 | `escalation.window_message_chars` | `500` | そのウィンドウ内のメッセージごとの文字数上限。最低でも `50` |
+| `escalation.deescalation` | — | 復帰ポリシー。省くと、固定されたセッションは `strong_target` にとどまります |
+| `escalation.deescalation.strong_min_calls` | ✅ 必須 | 強力なターゲットのターンを何回目から留め置いて判定するか。セッションを固定したターンが 1 回目です。最低でも `1`。固定したターンはライブで提供するため、`1` は `2` と同じ動作になります |
+| `escalation.deescalation.strong_max_calls` | — | 絶対の上限。強力なターゲットのターンがこの回数に達すると、次のターンは判定なしで `weak_target` から始まります。`strong_min_calls` 以上でなければなりません。省くと上限はありません |
+| `escalation.deescalation.confirmations` | ✅ 必須 | 復帰に必要な、連続した復帰判定の数。最低でも `1` |
+| `escalation.deescalation.weak_cooldown_calls` | `0` | `strong_max_calls` で強制的に復帰したあと、ジャッジを呼ばずに提供する効率側のターンの数 |
 
 `[models.router.escalation]` テーブルは任意です。省くと 3 つの既定値が使われ、これは上流が
 ベンチマークした設定です。6 つの[呼び出しごとの上限](#呼び出しごとの上限)は
 `[models.router]` に置きます。classifier 形式の
 [`[models.subagents]`](#modelssubagentsオプション) オーバーレイは引き続き
 `mode = "custom"` のみです。
+
+復帰ポリシーにはセッション id が必要です。このポリシーのジャッジ呼び出しは、効率側のターンと
+同じ `max_judge_calls` を使うので、追加するときはこの上限を引き上げてください。
+[効率側のターゲットへの復帰](/ja/guides/escalation/#効率側のターゲットへの復帰)を参照して
+ください。
 
 `classifier_target` と違い、`weak_target` は **passthrough** ルートでも構いません。
 留め置くターンのルートソースと失敗時の扱いは
@@ -1014,8 +1030,8 @@ max_reviews = 1
 
 #### 留め置くターン: escalation と advisor
 
-**留め置かれる**（gated）ターン — 固定前の escalation の効率側ターン、またはレビュー予算が
-残るセッションの advisor の実行モデルのターン — は、先に作って留め置き、判定が出てから
+**留め置かれる**（gated）ターン — 固定前の escalation の効率側ターン、復帰ポリシーが判定する
+強力なターゲットのターン、またはレビュー予算が残るセッションの advisor の実行モデルのターン — は、先に作って留め置き、判定が出てから
 はじめて提供します。応答ヘッダーは再生が始まるときにはじめて確定します。ほかのターンは
 これまでとまったく同じようにストリーミングされます。呼び出し元のモードをどう保つか、何を
 完成したターンとみなすか、留め置くことに何のコストがかかるかは
@@ -1026,10 +1042,11 @@ max_reviews = 1
 
 | ソース | エントリ | 意味 | 配信 |
 | :-- | :-- | :-- | :-- |
-| `escalation_weak` | escalation | ジャッジが効率側のターンを通しました。辞退したか、昇格の連続回数がまだ `confirmations` に満たないかのどちらかです | 再生 |
+| `escalation_weak` | escalation | ジャッジが効率側のターンを通しました。辞退したか、昇格の連続回数がまだ `confirmations` に満たないかのどちらかです。強制的な復帰のあとの、判定しない期間のターンも含みます | 再生 |
 | `escalation_latch` | escalation | このターンかそれ以前にセッションが固定され、強力なターゲットがターンを提供しました | ライブ |
-| `escalation_fallback` | escalation | 効率側のターンが失敗したか、終端マーカーの前に切れたか、アップストリームがコンテキストウィンドウに対して長すぎるとして拒否したため、強力なターゲットがターンを提供しました。ジャッジは呼んでいません | ライブ |
-| `classifier_fail_open` | escalation | 完成した効率側のターンのあとでジャッジが失敗したため、効率側のターンを提供しました | 再生 |
+| `escalation_strong` | escalation | 復帰ポリシーがあるとき、強力なターゲットのターンを留め置いて判定しました。判定がどうであってもそのターンを提供します | 再生 |
+| `escalation_fallback` | escalation | 効率側のターンが失敗したか、終端マーカーの前に切れたか、アップストリームがコンテキストウィンドウに対して長すぎるとして拒否したため、強力なターゲットがターンを提供しました。復帰ポリシーがあれば、留め置いた強力なターゲットのターンが完了前に切れたため、効率側のターゲットが提供したターンも含みます。ジャッジは呼んでいません | ライブ |
+| `classifier_fail_open` | escalation | 効率側でも強力なターゲットでも、留め置いたターンが完成したあとでジャッジが失敗したため、そのターンを提供しました | 再生 |
 | `advisor_approve` | advisor | 実行モデルのターンをレビューし、承認しました | 再生 |
 | `advisor_pass` | advisor | 実行モデルのターンをレビューなしで提供しました。ゲートに該当しなかった（たとえばツール呼び出しで終わるターン）か、レビューを予約できませんでした | 再生 |
 | `advisor_fail_open` | advisor | 完成した実行モデルのターンのあとでレビューが失敗したため、そのターンを提供しました | 再生 |
@@ -1041,10 +1058,10 @@ max_reviews = 1
 
 | 失敗したもの | `escalation` | `advisor` |
 | :-- | :-- | :-- |
-| 留め置くターンが `gated_*` の上限を超えた、または終端マーカーの前に終わった | ヘッダーを送る前に捨て、強力なターゲットがターンをライブで提供します（`escalation_fallback`） | ヘッダーを送る前に捨て、リクエストは Anthropic エラー形式のゲートウェイ所有の `502` で失敗します（`gated_error`）。REDO でもフェイルオーバーの試行でもありません — アップストリームはすでに `2xx` で応答しています |
-| 留め置く呼び出しのアップストリームがコンテキストウィンドウに対して長すぎるとしてターンを拒否した：`error.message` に — メッセージに該当する文言がなければ JSON かどうかを問わず生の本文全体に — `prompt is too long`、`maximum number of tokens`、`context window`、`context length` のいずれかを含む `400` | 強力なターゲットがターンをライブで提供します（`escalation_fallback`） | クライアントがコンテキストを圧縮できるよう、そのまま中継します（`gated_error`） |
+| 留め置くターンが `gated_*` の上限を超えた、または終端マーカーの前に終わった | ヘッダーを送る前に捨て、強力なターゲットがターンをライブで提供します（`escalation_fallback`）。留め置いた強力なターゲットのターンなら効率側のターゲットが提供し、そのターンは回数に数えず、次のターンは `strong_target` から始まります | ヘッダーを送る前に捨て、リクエストは Anthropic エラー形式のゲートウェイ所有の `502` で失敗します（`gated_error`）。REDO でもフェイルオーバーの試行でもありません — アップストリームはすでに `2xx` で応答しています |
+| 留め置く呼び出しのアップストリームがコンテキストウィンドウに対して長すぎるとしてターンを拒否した：`error.message` に — メッセージに該当する文言がなければ JSON かどうかを問わず生の本文全体に — `prompt is too long`、`maximum number of tokens`、`context window`、`context length` のいずれかを含む `400` | 強力なターゲットがターンをライブで提供します（`escalation_fallback`）。留め置いた強力なターゲットのターンなら、そのまま中継します（`gated_error`） | クライアントがコンテキストを圧縮できるよう、そのまま中継します（`gated_error`） |
 | 留め置く呼び出しのアップストリームがそれ以外のエラーのステータスで応答した | ライブのターンと同じく、アップストリームの `retry-after` を付けてクライアントにそのまま中継します（`gated_error`）。`chatgpt_oauth` のアカウントプールのアカウントがすべて尽きた場合も同じです | そのまま中継します（`gated_error`） |
-| 完成したターンのあとでジャッジやレビューが失敗した — タイムアウト、大きすぎる応答やパースできない応答、アップストリームのエラー、`max_judge_calls` の使い切り | 効率側のターンを提供します（`classifier_fail_open`） | `fail_open = true` なら実行モデルのターンを提供し（`advisor_fail_open`）、`fail_open = false` ならリクエストはゲートウェイ所有の `502` で失敗します（`gated_error`）。`max_judge_calls` がレビューを拒否した場合も同様です。失敗したレビューはやはりその結果（例：`upstream_error`、`timeout`）として数え、`max_judge_calls` が拒否したものは `budget_exhausted` として数えます |
+| 完成したターンのあとでジャッジやレビューが失敗した — タイムアウト、大きすぎる応答やパースできない応答、アップストリームのエラー、`max_judge_calls` の使い切り | 留め置いたターンを提供します（`classifier_fail_open`）。強力なターゲットのターンなら回数にも数え、復帰の判定は数え直しになります。判定する番になったものの、始まる時点で `max_judge_calls` を使い切っている強力なターゲットのターンは留め置かず、ライブでストリーミングし（`escalation_latch`）、`budget_exhausted` として数えます | `fail_open = true` なら実行モデルのターンを提供し（`advisor_fail_open`）、`fail_open = false` ならリクエストはゲートウェイ所有の `502` で失敗します（`gated_error`）。`max_judge_calls` がレビューを拒否した場合も同様です。失敗したレビューはやはりその結果（例：`upstream_error`、`timeout`）として数え、`max_judge_calls` が拒否したものは `budget_exhausted` として数えます |
 
 #### `type = "auto"`
 

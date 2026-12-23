@@ -1066,7 +1066,7 @@ one-hop rule as the stage router's, and a judge must not resolve to a
 The third `llm_classifier` mode starts each session on `weak_target`, holds each
 turn, and has a judge rule on the **completed** turn. After `confirmations`
 consecutive escalate verdicts, each citing new evidence of the same kind of
-failure, the session latches, and `strong_target` serves that turn and every later one. See the [Escalation guide](/guides/escalation/).
+failure, the session latches, and `strong_target` serves that turn and every later one, unless a return policy sends the session back. See the [Escalation guide](/guides/escalation/).
 
 ```toml
 [[models]]
@@ -1085,6 +1085,12 @@ weak_target = "claude-sonnet-4-6"
 confirmations = 2
 # recent_turn_window = 28
 # window_message_chars = 500
+
+# [models.router.escalation.deescalation]   # optional return policy
+# strong_min_calls = 4
+# strong_max_calls = 12
+# confirmations = 2
+# weak_cooldown_calls = 2
 ```
 
 | Key | Default | Meaning |
@@ -1099,12 +1105,21 @@ confirmations = 2
 | `escalation.confirmations` | `2` | Consecutive escalate verdicts required to latch, each citing new evidence of the same kind of failure. Must be at least `1`. Above `1` needs a session id: without one every turn starts from zero and the session never latches |
 | `escalation.recent_turn_window` | `28` | Trailing messages shown to the judge. Must be at least `1` |
 | `escalation.window_message_chars` | `500` | Per-message character cap inside that window. Must be at least `50` |
+| `escalation.deescalation` | — | Return policy. Left out, a latched session stays on `strong_target` |
+| `escalation.deescalation.strong_min_calls` | ✅ required | The strong turn from which turns are held and judged, counting the one that latched as the first. Must be at least `1`; `1` behaves like `2`, because the latching turn is served live |
+| `escalation.deescalation.strong_max_calls` | — | Hard limit: after this many strong turns the next turn starts on `weak_target` without a verdict. Must be at least `strong_min_calls`. Left out, there is no limit |
+| `escalation.deescalation.confirmations` | ✅ required | Consecutive release verdicts required to return. Must be at least `1` |
+| `escalation.deescalation.weak_cooldown_calls` | `0` | Weak turns served without a judge call after `strong_max_calls` forced a return |
 
 The `[models.router.escalation]` table is optional; leaving it out keeps the
 three defaults, which are upstream's benchmarked configuration. The six
 [per-call bounds](#per-call-bounds) go on `[models.router]`. A classifier-form
 [`[models.subagents]`](#modelssubagents-optional) overlay stays
 `mode = "custom"` only.
+
+The return policy needs a session id, and its judge calls draw on the same
+`max_judge_calls` as the weak turns', so raise that bound when you add it. See
+[Return to the weak target](/guides/escalation/#return-to-the-weak-target).
 
 `weak_target` may be a **passthrough** route, although `classifier_target` may
 not. See [buffered turns](#buffered-turns-escalation-and-advisor) for the route
@@ -1203,8 +1218,9 @@ not. While the session has review budget, every executor turn is held — see
 
 #### Buffered turns: escalation and advisor
 
-A **gated** turn — escalation's weak turn before the latch, or an advisor
-executor turn while the session has review budget — is made first, held, and
+A **gated** turn — escalation's weak turn before the latch, a strong turn its
+return policy judges, or an advisor executor turn while the session has review
+budget — is made first, held, and
 served only once the verdict is in, with response headers committed only when
 the replay starts. Every other turn streams exactly as before. How the caller's
 mode is kept, what counts as a complete turn, and what holding costs are in the
@@ -1215,10 +1231,11 @@ mode is kept, what counts as a complete turn, and what holding costs are in the
 
 | Source | Entry | Meaning | Delivery |
 | :-- | :-- | :-- | :-- |
-| `escalation_weak` | escalation | The judge let the weak turn through: it declined, or the escalate streak is still below `confirmations` | Replayed |
+| `escalation_weak` | escalation | The judge let the weak turn through: it declined, or the escalate streak is still below `confirmations`. Also a cooldown turn after a forced return, which is not judged | Replayed |
 | `escalation_latch` | escalation | The session latched, on this turn or earlier, so the strong target served the turn | Live |
-| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. The judge was not called | Live |
-| `classifier_fail_open` | escalation | The judge failed after a complete weak turn, so the weak turn was served | Replayed |
+| `escalation_strong` | escalation | With a return policy, the strong turn was held and judged. It is served whatever the verdict | Replayed |
+| `escalation_fallback` | escalation | The weak turn failed or was cut before its terminal marker, or its upstream refused it as too long for its context window, so the strong target served the turn. With a return policy, also a held strong turn that was cut before it completed, served by the weak target. The judge was not called | Live |
+| `classifier_fail_open` | escalation | The judge failed after a complete held turn, weak or strong, so that turn was served | Replayed |
 | `advisor_approve` | advisor | The executor turn was reviewed and approved | Replayed |
 | `advisor_pass` | advisor | The executor turn was served without a review: it did not trip the gate — it ends in a tool call, for example — or no review could be reserved | Replayed |
 | `advisor_fail_open` | advisor | The review failed after a complete executor turn, so the turn was served | Replayed |
@@ -1230,10 +1247,10 @@ mode is kept, what counts as a complete turn, and what holding costs are in the
 
 | What fails | `escalation` | `advisor` |
 | :-- | :-- | :-- |
-| The gated turn crosses a `gated_*` bound, or ends before its terminal marker | Discarded before any header is sent; the strong target serves the turn live (`escalation_fallback`) | Discarded before any header is sent; the request fails with a gateway-owned `502` in the Anthropic error shape (`gated_error`). It is not a REDO and not a failover attempt: the upstream already answered `2xx` |
-| The gated call's upstream refuses the turn as too long for its context window: a `400` whose `error.message` — or, when the message does not match, the whole raw body, JSON or not — contains `prompt is too long`, `maximum number of tokens`, `context window`, or `context length` | The strong target serves the turn live (`escalation_fallback`) | Relayed unchanged (`gated_error`), so the client can compact |
+| The gated turn crosses a `gated_*` bound, or ends before its terminal marker | Discarded before any header is sent; the strong target serves the turn live (`escalation_fallback`). For a held strong turn it is the weak target; the turn is not counted and the next one starts on `strong_target` | Discarded before any header is sent; the request fails with a gateway-owned `502` in the Anthropic error shape (`gated_error`). It is not a REDO and not a failover attempt: the upstream already answered `2xx` |
+| The gated call's upstream refuses the turn as too long for its context window: a `400` whose `error.message` — or, when the message does not match, the whole raw body, JSON or not — contains `prompt is too long`, `maximum number of tokens`, `context window`, or `context length` | The strong target serves the turn live (`escalation_fallback`). For a held strong turn, relayed unchanged (`gated_error`) | Relayed unchanged (`gated_error`), so the client can compact |
 | The gated call's upstream answers with any other error status | Relayed to the client unchanged, as a live turn's would be, with the upstream's `retry-after` (`gated_error`), including when a `chatgpt_oauth` account pool ran out of accounts | Relayed unchanged (`gated_error`) |
-| The judge or review fails after a complete turn — a timeout, an oversized or unparseable reply, an upstream error, or `max_judge_calls` spent | The weak turn is served (`classifier_fail_open`) | With `fail_open = true`, the executor turn is served (`advisor_fail_open`); with `fail_open = false`, the request fails with a gateway-owned `502` (`gated_error`), including when `max_judge_calls` refused the review — the failed review is still counted under its outcome (e.g. `upstream_error`, `timeout`), or as `budget_exhausted` when `max_judge_calls` refused it |
+| The judge or review fails after a complete turn — a timeout, an oversized or unparseable reply, an upstream error, or `max_judge_calls` spent | The held turn is served (`classifier_fail_open`). A held strong turn is also counted and restarts the run of release verdicts. A strong turn due for judging that starts with `max_judge_calls` already spent is not held: it streams live (`escalation_latch`), counted as `budget_exhausted` | With `fail_open = true`, the executor turn is served (`advisor_fail_open`); with `fail_open = false`, the request fails with a gateway-owned `502` (`gated_error`), including when `max_judge_calls` refused the review — the failed review is still counted under its outcome (e.g. `upstream_error`, `timeout`), or as `budget_exhausted` when `max_judge_calls` refused it |
 
 #### `type = "auto"`
 

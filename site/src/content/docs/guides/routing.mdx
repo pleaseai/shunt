@@ -194,7 +194,9 @@ the judge target's own pool quota. These rules hold for every judge:
   the request — a timeout, a `400`, an oversized or unparseable verdict, or an
   exhausted budget alike — and exactly one judge call is made per consulted turn.
   Each type's default is on its own page. The two types that judge a finished
-  turn serve that turn instead: escalation serves the weak turn, and
+  turn serve that turn instead: escalation serves the held turn, which is the weak
+  turn unless a [return policy](/guides/escalation/#return-to-the-weak-target) had
+  a strong turn judged, and
   [`advisor`](/guides/advisor/) serves the executor's turn unless the entry sets
   `fail_open = false`, which fails the request with a `502`.
 - **A `count_tokens` probe never consults a judge.** It answers from the target
@@ -212,8 +214,9 @@ target's completed turn, and [`advisor`](/guides/advisor/) has a stronger review
 approve an executor's terminal turn or send it back.
 
 Both judge a turn that already exists, so shunt holds it. A **gated** turn —
-escalation's weak turn before the latch, or an advisor executor turn while the
-session has review budget — is made first, buffered, judged, and only then
+escalation's weak turn before the latch, a strong turn its
+[return policy](/guides/escalation/#return-to-the-weak-target) judges, or an advisor
+executor turn while the session has review budget — is made first, buffered, judged, and only then
 replayed to the client. That is the one exception to shunt's rule against
 buffering a stream, and it covers only the turns these two entries gate. Every
 other turn on these entries, and every turn on every other route, streams exactly

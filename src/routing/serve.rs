@@ -34,7 +34,7 @@ use std::sync::Mutex;
 
 use axum::http::{HeaderMap, Uri};
 use switchyard_libsy::{Call, CallModel, LibsyError};
-use switchyard_protocol::{LlmClientError, LlmResponse, ModelId, Response};
+use switchyard_protocol::{text_response, LlmClientError, LlmResponse, ModelId, Response};
 use switchyard_translation::{TranslationEngine, TranslationPolicy, WireFormat};
 
 use crate::auth::slots::{ShuntCredentials, SHARED_SLOTS};
@@ -162,6 +162,37 @@ pub(crate) async fn judge_call(
     };
     let result = dispatch(&state, admitted, &call, &target, bounds, failure).await;
     call.respond(ready(result)).await
+}
+
+/// [`judge_call`] for a turn libsy must keep counting when its judge fails: the
+/// failure is recorded as usual, but libsy is answered with [`no_verdict`].
+///
+/// libsy writes an escalated session's strong-turn count only after the judge
+/// answered, and an `Err` ends the drive before that. A session whose judge is
+/// down would then never reach `strong_max_calls`.
+pub(crate) async fn judge_call_or_no_verdict(
+    state: AppState,
+    admitted: &AdmittedContext<'_>,
+    call: CallModel,
+    bounds: CallBounds,
+    failure: &Mutex<Option<JudgeFailure>>,
+) -> switchyard_libsy::Result<()> {
+    let Some(target) = call.models.first().cloned() else {
+        return call.respond(ready(Err(LibsyError::NoTargets))).await;
+    };
+    let result = dispatch(&state, admitted, &call, &target, bounds, failure).await;
+    call.respond(ready(Ok(result.unwrap_or_else(|_| no_verdict()))))
+        .await
+}
+
+/// A reply that holds no verdict, standing in for a call that failed or was
+/// never made. libsy reads it as an ambiguous judgement, never as a release.
+pub(crate) fn no_verdict() -> Response {
+    Response {
+        llm_response: LlmResponse::Agg(text_response(None, "no verdict")),
+        metadata: None,
+        upstream_headers: HeaderMap::new(),
+    }
 }
 
 /// Everything between the promise and its answer, so `judge_call` above is

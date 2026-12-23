@@ -758,6 +758,17 @@ Four points were left open in the proposed draft and decided on 2026-09-18:
   the stage scorer. 0.5.0 publishes every crate and algorithm hosted here, so
   the reason is gone. Bumps stay deliberate: the requirement is exact. What the
   version changes in routing decisions is in `docs/routing-algorithms.md` §1.
+- **2026-12-23 (issue #940) — an escalated session can return to the weak
+  target.** Until now the latch was permanent and only the weak turn was gated.
+  With the optional `[models.router.escalation.deescalation]` table, a completed
+  strong turn is gated too: held, judged, and replayed, so the streaming
+  exception now covers it. Without the table nothing changes. shunt departs from
+  upstream in one point: a strong turn whose judge call failed or was refused
+  counts toward `strong_max_calls`, because the client did receive a strong
+  answer and the hard limit would otherwise never apply once the judge is down
+  or `max_judge_calls` is spent. With the allowance already spent, the strong
+  turn is not held but streams live. The rules, labels, and costs are in
+  `docs/routing-algorithms.md` §8.
 
 ### 10. Verification before code
 
