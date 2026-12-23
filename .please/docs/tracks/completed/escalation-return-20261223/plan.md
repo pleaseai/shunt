@@ -103,7 +103,7 @@ The spec's Out of Scope list applies. Considered and not built:
 
 - [x] `cargo fmt --all --check`
 - [x] `cargo clippy --all-targets --all-features -- -D warnings`
-- [ ] `cargo test --all-features --workspace` — local run: 5034 passed, 1 failed on the machine's network behavior (see Surprises); CI decides
+- [x] `cargo test --all-features --workspace` — CI on `d892f7fb`: 5052 passed, 0 failed, 2 ignored. The development Mac fails some `tests/responses_chain_stream.rs` tests on its own network behavior (see Surprises)
 
 ### Observable Outcomes
 
@@ -130,6 +130,7 @@ The spec's Out of Scope list applies. Considered and not built:
   Evidence: cargo test --test driven_lane 25 passed; cargo test --lib routing::driven 29 passed (retention included); cargo test --test buffer_replay 44 passed with a probe before every turn; real gateway probes match the next turn
 - [x] (2026-12-23 15:00 KST) T005
   Evidence: cd site && bun run build → 225 pages; bun run lint:docs → 134 files clean; no dead link or fragment in the changed pages; the escalation key and label lists match across en, ko, ja, zh-cn
+- [x] (2026-12-23 17:11 KST) Review-stage commits (SHA: `831a7e6b`, `64e1a4d6`, `f62d1856`, `e55f4e3b`, `2b2cd6e5`, `4e98cbb9`, `d892f7fb`)
 
 ## Decision Log
 
@@ -141,3 +142,35 @@ The spec's Out of Scope list applies. Considered and not built:
 
 - 2026-12-23: `refused_port_is_deterministically_refused` (`tests/responses_chain_stream.rs`, unchanged by this track) fails on the development Mac. A connection to a bound, non-listening loopback port times out there instead of being refused; a standalone Python probe shows the same, 5 of 5.
 - 2026-12-23: Seven deliberate faults in the return-policy code were each caught by at least one test.
+- 2026-12-23: `a_body_error_after_message_stop_ends_the_relay_silently` and `a_body_error_before_message_stop_still_emits_the_terminal_error_event` (same file, unchanged by this track) are flaky on the development Mac: 20 of 30 runs fail on `main` and 25 of 30 on this branch, with the same symptom. CI passes them.
+
+## Outcomes & Retrospective
+
+### What Was Shipped
+
+- An optional `[models.router.escalation.deescalation]` table that returns an escalated session to the weak model, after consecutive release verdicts or at a hard limit on strong turns. Without the table, no strong turn is held or judged.
+- Judged strong turns are held, judged, and replayed under the new route source `escalation_strong`.
+- A failed judge call still serves and counts the completed strong turn. With the judge allowance spent, strong turns stream live and the hard limit still returns the session.
+- `count_tokens` and other probes name the model that the next turn starts on.
+- The guides and configuration reference in four languages, `docs/routing-algorithms.md`, and an ADR-0005 amendment.
+
+### What Went Well
+
+- Keeping libsy's counters as the only authority avoided a second state machine in shunt. The unparseable-reply answer to a failed judge call was checked against libsy before the design relied on it.
+- `tests/buffer_replay/returning.rs` drives whole sessions over HTTP and probes before every turn, so routing and probe answers are checked together.
+- Seven deliberate faults in the return-policy code were each caught by at least one test.
+- Seven review rounds confirmed no runtime defect.
+
+### What Could Improve
+
+- The confirmed review findings were about wording: statements in the docs and comments that were broader than the code. Check each general statement against the label table before the first review round.
+- The last review-stage commit, `d892f7fb`, changes only rustdoc and was not reviewed again.
+- greptile did not run in any round: the local Node 26.4.0 is missing `libada.3.dylib`. The same gap was recorded for `wif-token-exchange-20261121`.
+- The development Mac was too loaded to finish a full local run on the final commit before submission, so CI is the evidence for it.
+
+### Tech Debt Created
+
+- TD-039: `src/routing/driven/gated.rs` is 558 lines, over the 500-line guideline. It was already over before this track.
+- TD-040: a turn queued behind a held turn can lose its completed answer to a `502` when the drive deadline ends during its judge call.
+
+Found during this track and also present on `main`: TD-041 (flaky tests on macOS) and TD-042 (guide wording).
