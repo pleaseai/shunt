@@ -1380,7 +1380,7 @@ mod tests {
                 http.response.status_code = tracing::field::Empty,
                 otel.status_code = tracing::field::Empty,
             );
-            let mut resolution = Box::pin(super::resolve_winner(
+            let mut resolution = std::pin::pin!(super::resolve_winner(
                 &provider,
                 &model,
                 crate::client_attribution::ClientAttribution::UNATTRIBUTED,
