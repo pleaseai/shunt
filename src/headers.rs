@@ -29,14 +29,22 @@ pub fn is_hop_by_hop(name: &HeaderName) -> bool {
 }
 
 /// Whether a request either came from outside a browser (no `Origin`) or from
-/// a page served by this same origin (`Origin`'s host and port equal `Host`'s).
+/// a page served by this same origin.
 ///
-/// Browsers attach `Origin` to every cross-origin request that can carry a body,
-/// and a page cannot forge or remove it, so a request that fails this check was
-/// sent by another site's page. `Origin: null` (a sandboxed frame, a `data:` URL)
-/// fails it too. On its own this does not stop a rebinding attack, where the
-/// attacker's name resolves to this host and `Origin` matches `Host`.
+/// Fetch Metadata is the authoritative browser signal because a reverse proxy
+/// may rewrite `Host`; the Origin/Host comparison remains the fallback for
+/// browsers that do not send it. Neither signal is accepted when it says
+/// cross-origin. `Origin: null` (a sandboxed frame, a `data:` URL) fails too.
+/// On its own this does not stop a rebinding attack, where the attacker's name
+/// resolves to this host and the page really is same-origin.
 pub(crate) fn same_origin_or_non_browser(headers: &HeaderMap) -> bool {
+    if let Some(site) = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+    {
+        return matches!(site, "same-origin" | "none");
+    }
+
     let Some(origin) = headers
         .get(header::ORIGIN)
         .and_then(|value| value.to_str().ok())
@@ -81,6 +89,42 @@ pub(crate) fn strip_browser_context(headers: &mut HeaderMap) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fetch_metadata_distinguishes_same_origin_from_cross_site_with_rewritten_host() {
+        let headers = |site: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::ORIGIN, "https://shunt.example".parse().unwrap());
+            headers.insert(header::HOST, "127.0.0.1:8787".parse().unwrap());
+            headers.insert("sec-fetch-site", site.parse().unwrap());
+            headers
+        };
+
+        assert!(same_origin_or_non_browser(&headers("same-origin")));
+        assert!(same_origin_or_non_browser(&headers("none")));
+        assert!(!same_origin_or_non_browser(&headers("cross-site")));
+        assert!(!same_origin_or_non_browser(&headers("same-site")));
+    }
+
+    #[test]
+    fn origin_host_fallback_remains_strict_when_fetch_metadata_is_missing() {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ORIGIN, "https://shunt.example".parse().unwrap());
+        headers.insert(header::HOST, "127.0.0.1:8787".parse().unwrap());
+        assert!(!same_origin_or_non_browser(&headers));
+
+        headers.insert(header::HOST, "shunt.example".parse().unwrap());
+        assert!(same_origin_or_non_browser(&headers));
+        headers.insert(header::ORIGIN, "https://evil.example".parse().unwrap());
+        assert!(!same_origin_or_non_browser(&headers));
+
+        headers.insert("sec-fetch-site", "same-site".parse().unwrap());
+        assert!(!same_origin_or_non_browser(&headers));
+
+        headers.remove(header::ORIGIN);
+        headers.remove("sec-fetch-site");
+        assert!(same_origin_or_non_browser(&headers));
+    }
 
     #[test]
     fn strip_browser_context_drops_origin_referer_and_fetch_metadata_only() {

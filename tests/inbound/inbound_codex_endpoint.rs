@@ -829,7 +829,7 @@ async fn without_inbound_auth_a_cross_origin_browser_request_is_refused() {
         .and(HeaderAbsent("referer"))
         .and(HeaderAbsent("sec-fetch-site"))
         .respond_with(ResponseTemplate::new(200).set_body_string(r#"{"ok":true}"#))
-        .expect(1)
+        .expect(2)
         .mount(&upstream)
         .await;
     let gateway = start_gateway_with(test_config(
@@ -847,6 +847,16 @@ async fn without_inbound_auth_a_cross_origin_browser_request_is_refused() {
             .body(INBOUND_BODY)
             .send()
     };
+    let send_with_rewritten_host = |origin: &str, fetch_site: &str| {
+        reqwest::Client::new()
+            .post(format!("{}/responses", gateway.base_url))
+            .header("host", "127.0.0.1:8787")
+            .header("content-type", "text/plain")
+            .header("origin", origin)
+            .header("sec-fetch-site", fetch_site)
+            .body(INBOUND_BODY)
+            .send()
+    };
 
     for origin in ["https://evil.example", "null"] {
         let response = send(origin, "cross-site").await.unwrap();
@@ -857,6 +867,16 @@ async fn without_inbound_auth_a_cross_origin_browser_request_is_refused() {
 
     let same_origin = send(&gateway.base_url, "same-origin").await.unwrap();
     assert_eq!(same_origin.status(), StatusCode::OK);
+
+    let same_origin_behind_proxy = send_with_rewritten_host("https://shunt.example", "same-origin")
+        .await
+        .unwrap();
+    assert_eq!(same_origin_behind_proxy.status(), StatusCode::OK);
+
+    let cross_site_behind_proxy = send_with_rewritten_host("https://evil.example", "cross-site")
+        .await
+        .unwrap();
+    assert_eq!(cross_site_behind_proxy.status(), StatusCode::FORBIDDEN);
     upstream.verify().await;
 }
 
