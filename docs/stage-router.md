@@ -418,8 +418,8 @@ the oldest record inside a run of three of the tier with the most records, or
 the oldest record when there is no such run, so a long stay does not erase the other
 tier's returns. Recorded are complete successful
 responses with a nonzero output count, served by the tier's own first upstream. Not
-recorded are cut streams, failover answers, `count_tokens`, judge calls, and
-auto-mode classifier requests. The
+recorded are cut streams, failover answers, `count_tokens`, judge calls,
+auto-mode classifier requests, and `auxiliary` requests. The
 prompt size is the inbound body in bytes, measured the same way when recording and
 when estimating.
 
@@ -431,11 +431,14 @@ a reply finishes late: a turn both decided and committed before another always
 comes first. Turns that ran at the same time and were decided in one order but
 committed in the other otherwise keep the order their replies finished in.
 
-An auto-mode classifier request carries its parent's session id but is no turn of
-the conversation. It is recognized by the opening of its system prompt
-(`is_classifier_request`), takes no turn number, gets no recorder, and leaves the
-records as they are. It writes the pin and counts toward dwell like any other
-request.
+Two kinds of request carry the session id but are no turn of the conversation: an
+auto-mode classifier request, recognized by the opening of its system prompt
+(`is_classifier_request`), and a title, summary, or other maintenance call,
+recognized by `x-claude-code-request-class: auxiliary`. Each takes no turn number,
+gets no recorder, and leaves the records as they are. It writes the pin and counts
+toward dwell like any other request. Without the hint headers there is no class to
+read, so an auxiliary call is recorded like a turn. A `compaction` request sends the
+conversation itself and is always recorded like a turn.
 
 Each record also carries the identity of the upstream
 that served it, the provider and the upstream model. When a tier's first upstream

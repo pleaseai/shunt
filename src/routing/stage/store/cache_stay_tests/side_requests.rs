@@ -13,11 +13,24 @@ fn classifier_pin(session: &Session) -> PendingPin {
             "text": "You are a security monitor for autonomous AI coding agents."}],
         "messages": [{"role": "user", "content": "is this safe?"}],
     });
+    routed_pin(session, &request, None)
+}
+
+/// The pin routing parks for a request the client says is of `class`.
+fn class_pin(session: &Session, class: &str) -> PendingPin {
+    let request = json!({"messages": [{"role": "user", "content": "name this session"}]});
+    routed_pin(session, &request, Some(class))
+}
+
+fn routed_pin(session: &Session, request: &Value, class: Option<&str>) -> PendingPin {
     let mut headers = HeaderMap::new();
     headers.insert("x-claude-code-session-id", SESSION.parse().unwrap());
+    if let Some(class) = class {
+        headers.insert("x-claude-code-request-class", class.parse().unwrap());
+    }
     let context = StageContext {
         store: &session.store,
-        request: &request,
+        request,
         prompt_bytes: BYTES,
         prices: &session.prices,
         skips: &session.skips,
@@ -57,6 +70,28 @@ fn a_superseded_classifier_request_takes_no_turn_either() {
     session.serve(&parent(), efficient(0.9), true);
     assert!(session.store.commit(pin, session.now).history.is_none());
     assert_eq!(session.next(capable()), (Efficient, StageSource::CacheStay));
+}
+
+#[test]
+fn an_auxiliary_request_takes_no_turn_of_the_history() {
+    let session = Session::on_efficient(|_| {});
+    let records = session.records(&parent());
+
+    let pin = class_pin(&session, "auxiliary");
+    assert!(session.store.commit(pin, session.now).history.is_none());
+    assert_eq!(session.records(&parent()), records);
+    assert_eq!(session.next(capable()), (Efficient, StageSource::CacheStay));
+}
+
+/// A compaction call sends the conversation itself, so it counts like a turn.
+#[test]
+fn main_and_compaction_requests_take_a_turn() {
+    for class in ["main", "compaction"] {
+        let session = Session::on_efficient(|_| {});
+        let pin = class_pin(&session, class);
+        let committed = session.store.commit(pin, session.now);
+        assert!(committed.history.is_some(), "{class}");
+    }
 }
 
 /// A settled session whose tiers start with different upstreams and share the
