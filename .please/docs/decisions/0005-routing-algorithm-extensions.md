@@ -783,6 +783,28 @@ Four points were left open in the proposed draft and decided on 2026-09-18:
   counted under its failure outcome instead of `decided`, for chat-model judges
   too. A provider kind was rejected, because it would make the model routable.
   The rules are in `docs/routing-algorithms.md` §9.
+- **2026-12-24 (issue #941) — a stage router can refuse a move that costs more
+  than it saves.** With `cache_aware = true`, a move that no hard signal forces
+  is blocked when it costs more than staying and more than `max_cache_penalty`
+  (default `2.5`) times what the destination would charge if no cache were lost.
+  This covers the scorer's moves and a judge's verdicts, in both directions. The
+  turn stays and reports the added route source `cache_stay`. The key is off by
+  default, and without it nothing changes. libsy keeps its own check private,
+  inside its stage classifier, which shunt's stage router does not run. shunt takes the
+  token estimate from the public `switchyard-costs` crate, pinned at `=0.5.0`,
+  and writes only the comparison. It feeds the estimate a short usage history
+  that lives and dies with the session's pin, so the pin caps bound it. It
+  prices the result with spend tracking's `PriceTable`, so an operator's
+  overrides count and there is one set of prices. Without an estimate or a price
+  the move stands. Two approaches were rejected. Hosting upstream's stage
+  algorithm would replace `min_dwell_turns`, `deescalate_threshold`, the session
+  pins, and the judge budget, which are documented behavior. Writing the
+  predictor in shunt would copy upstream's calibration rules and drift from them
+  at the next upgrade. shunt is stricter than upstream in one point: a
+  `max_cache_penalty` without `cache_aware = true` is refused at load, because
+  it would do nothing. As upstream does, `composite` and `auto` stay without the
+  check, and both refuse the keys. The rules and limits are in
+  `docs/stage-router.md` §4.3.
 
 ### 10. Verification before code
 

@@ -35,6 +35,8 @@ fn router() -> StageRouterConfig {
         recent_turn_window: 3,
         min_dwell_turns: 3,
         deescalate_threshold: None,
+        cache_aware: false,
+        max_cache_penalty: None,
         session_ttl_seconds: 3600,
         capable_hold_turns: 0,
         tool_semantics: Default::default(),
@@ -138,6 +140,9 @@ fn context<'a>(
     StageContext {
         store,
         request,
+        prompt_bytes: 0,
+        prices: crate::gateway::spend::pricing::list_prices_for_tests(),
+        skips: crate::accounts::no_skips_for_tests(),
         headers,
         read_only: false,
         now: Instant::now(),

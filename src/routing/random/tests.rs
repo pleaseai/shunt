@@ -44,6 +44,9 @@ fn pick<'a>(
     let context = StageContext {
         store,
         request: &request,
+        prompt_bytes: 0,
+        prices: crate::gateway::spend::pricing::list_prices_for_tests(),
+        skips: crate::accounts::no_skips_for_tests(),
         headers: &headers,
         read_only: false,
         now: Instant::now(),

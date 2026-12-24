@@ -20,6 +20,8 @@
 
 mod advisor;
 mod bounds;
+#[cfg(test)]
+mod cache_check_tests;
 mod classifier;
 mod composite;
 #[cfg(test)]
@@ -61,7 +63,7 @@ pub use random::{RandomAffinity, RandomRouterConfig};
 pub use stage::{
     HandoffNotesConfig, StageClassifierConfig, StageRouterConfig, StageRouterPicker,
     ToolSemanticsConfig, DEFAULT_BASE_THRESHOLD, DEFAULT_CONFIDENCE_THRESHOLD,
-    DEFAULT_DEESCALATE_THRESHOLD,
+    DEFAULT_DEESCALATE_THRESHOLD, DEFAULT_MAX_CACHE_PENALTY,
 };
 
 use std::borrow::Cow;

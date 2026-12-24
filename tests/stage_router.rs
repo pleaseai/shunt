@@ -35,6 +35,14 @@ use wiremock::{
 
 mod common;
 
+// Split only for the 500-line ceiling.
+#[path = "stage_router/cache_history.rs"]
+mod cache_history;
+#[path = "stage_router/cache_stay.rs"]
+mod cache_stay;
+#[path = "stage_router/cache_support.rs"]
+mod cache_support;
+
 const ROUTER_ID: &str = "claude-auto";
 const CAPABLE_UPSTREAM_MODEL: &str = "upstream-capable";
 const EFFICIENT_UPSTREAM_MODEL: &str = "upstream-efficient";
@@ -155,6 +163,8 @@ fn router_config_with(
                 // dozen requests.
                 min_dwell_turns: 2,
                 deescalate_threshold: None,
+                cache_aware: false,
+                max_cache_penalty: None,
                 session_ttl_seconds: 3600,
                 capable_hold_turns: 0,
                 tool_semantics: Default::default(),

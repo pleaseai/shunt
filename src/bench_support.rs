@@ -22,7 +22,7 @@
 //! expose.
 
 use std::cell::Cell;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use axum::http::HeaderMap;
@@ -36,8 +36,10 @@ pub use switchyard_libsy::ToolSignals;
 #[cfg(feature = "prefill-router")]
 pub use crate::routing::prefill::messages_from_body;
 
+use crate::accounts::UpstreamSkips;
 use crate::config::{Config, StageRouterConfig, ToolSemanticsConfig};
 use crate::error::ShuntError;
+use crate::gateway::spend::pricing::PriceTable;
 use crate::routing::context::RouterContext;
 use crate::routing::stage::store::{
     MAX_TRACKED_CHILD_PINS as CHILD_CAP, MAX_TRACKED_SESSIONS as STORE_CAP,
@@ -124,12 +126,13 @@ impl StageStore {
             &hints,
             router,
             |compacted| stage::decide(router, None, compacted),
+            None,
             false,
             now,
         );
         applied
             .pin
-            .is_some_and(|pin| self.0.commit(pin, now).is_some())
+            .is_some_and(|pin| self.0.commit(pin, now).flip.is_some())
     }
 }
 
@@ -150,9 +153,19 @@ pub fn resolve_chain(
     read_only: bool,
     now: Instant,
 ) -> Result<Vec<Route>, ShuntError> {
+    // Production borrows both tables, so building them is no part of what a
+    // request pays. List prices do for every config: only the `cache_aware` check
+    // reads a price, and it returns first here, where no usage is ever recorded.
+    static PRICES: LazyLock<PriceTable> = LazyLock::new(|| PriceTable::from_config(None));
+    static SKIPS: LazyLock<UpstreamSkips> = LazyLock::new(UpstreamSkips::default);
     let stage = StageContext {
         store: &store.0,
         request,
+        // This request was never bytes. Only a `cache_aware` router reads the
+        // size, and zero gives it no estimate.
+        prompt_bytes: 0,
+        prices: &PRICES,
+        skips: &SKIPS,
         headers,
         read_only,
         now,
@@ -235,6 +248,8 @@ mod tests {
             recent_turn_window: 3,
             min_dwell_turns: 3,
             deescalate_threshold: None,
+            cache_aware: false,
+            max_cache_penalty: None,
             session_ttl_seconds: 3600,
             capable_hold_turns: 0,
             tool_semantics: Default::default(),

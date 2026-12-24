@@ -7,15 +7,18 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 use sha2::{Digest, Sha256};
 
 use super::super::StageTier;
+use super::history::UsageHistory;
 
-/// Upper bound on tracked parent sessions. Each entry is well under 100 bytes,
-/// so the whole store stays in the low hundreds of kilobytes.
+/// Upper bound on tracked parent sessions. Each entry is well under 200 bytes,
+/// so the pins themselves stay in the hundreds of kilobytes. A `cache_aware`
+/// router adds at most `history::MAX_USAGE_RECORDS` small records per pin.
 pub(crate) const MAX_TRACKED_SESSIONS: usize = 4096;
 
 /// Upper bound on tracked child pins — the turns of `Task` children, hook
@@ -148,6 +151,15 @@ fn expires_at(session: &StageSession) -> Option<Instant> {
     session.last_seen.checked_add(session.ttl)
 }
 
+/// One pin and, for a `cache_aware` router only, the calls it has served.
+#[derive(Debug)]
+struct Entry {
+    session: StageSession,
+    /// The only strong reference to the history: dropping or replacing the
+    /// entry is what ends it.
+    history: Option<Arc<UsageHistory>>,
+}
+
 /// The session map and the recency indexes that order it.
 ///
 /// They live in one type because no write may touch only one of them: an
@@ -155,7 +167,7 @@ fn expires_at(session: &StageSession) -> Option<Instant> {
 /// point eviction at a key whose real recency is newer than the slot claims.
 #[derive(Debug, Default)]
 pub(crate) struct Entries {
-    sessions: HashMap<SessionKey, StageSession>,
+    sessions: HashMap<SessionKey, Entry>,
     /// `seq` → the key whose current entry carries it, for parent entries.
     ///
     /// `seq` comes from a monotonic counter and every committed turn takes a
@@ -193,7 +205,13 @@ pub(crate) struct Entries {
 
 impl Entries {
     pub(crate) fn get(&self, key: &SessionKey) -> Option<&StageSession> {
-        self.sessions.get(key)
+        self.sessions.get(key).map(|entry| &entry.session)
+    }
+
+    /// The usage history of the entry under `key`, live or not: the caller
+    /// checks the session first, as for every other field.
+    pub(crate) fn history(&self, key: &SessionKey) -> Option<&Arc<UsageHistory>> {
+        self.sessions.get(key)?.history.as_ref()
     }
 
     /// Set `compacted` on the entry under `key`, if one is there.
@@ -203,8 +221,8 @@ impl Entries {
     /// expiry orders this type exists to keep in step with the map. Every
     /// indexed field — `seq`, `last_seen`, `ttl` — is left alone.
     pub(crate) fn latch_compacted(&mut self, key: &SessionKey) {
-        if let Some(session) = self.sessions.get_mut(key) {
-            session.compacted = true;
+        if let Some(entry) = self.sessions.get_mut(key) {
+            entry.session.compacted = true;
         }
     }
 
@@ -250,19 +268,28 @@ impl Entries {
     /// The returning-session path overwrites in place rather than re-inserting,
     /// so the common case — a live session taking its next turn — clones no key.
     /// Only a session the store has not seen pays for one, and it pays it once.
-    pub(crate) fn insert(&mut self, key: SessionKey, session: StageSession) {
+    ///
+    /// `history` replaces the entry's history too, so a caller that keeps the
+    /// session's history passes it back in.
+    pub(crate) fn insert(
+        &mut self,
+        key: SessionKey,
+        session: StageSession,
+        history: Option<Arc<UsageHistory>>,
+    ) {
         let scope = PinScope::of(&key);
         match self.sessions.get_mut(&key) {
             Some(replaced) => {
-                let stale = replaced.seq;
-                if let Some(at) = expires_at(replaced) {
+                let stale = replaced.session.seq;
+                if let Some(at) = expires_at(&replaced.session) {
                     self.expiry.remove(&(at, stale));
                 }
-                *replaced = session;
+                *replaced = Entry { session, history };
                 self.order_mut(scope).remove(&stale);
             }
             None => {
-                self.sessions.insert(key.clone(), session);
+                self.sessions
+                    .insert(key.clone(), Entry { session, history });
             }
         }
         if let Some(at) = expires_at(&session) {
@@ -298,12 +325,12 @@ impl Entries {
     /// scope holds nothing.
     pub(crate) fn remove_oldest(&mut self, scope: PinScope) -> Option<StageSession> {
         let (_, key) = self.order_mut(scope).pop_first()?;
-        let session = self.sessions.remove(&key);
+        let entry = self.sessions.remove(&key);
         debug_assert!(
-            session.is_some(),
+            entry.is_some(),
             "the recency index named a key the session map does not hold"
         );
-        let session = session?;
+        let session = entry?.session;
         if let Some(at) = expires_at(&session) {
             self.expiry.remove(&(at, session.seq));
         }

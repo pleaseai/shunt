@@ -17,6 +17,12 @@
 mod common;
 mod judge_harness;
 
+// Split only for the 500-line ceiling.
+#[path = "router_judge/cache_stay.rs"]
+mod cache_stay;
+#[path = "stage_router/cache_support.rs"]
+mod cache_support;
+
 use std::time::Duration;
 
 use reqwest::StatusCode;

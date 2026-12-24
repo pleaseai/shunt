@@ -43,8 +43,9 @@
 | TD-042 | escalation-return-20261223 | The `escalation_fallback` row of the escalation guide says a weak turn that failed falls back, but upstream 5xx and connection failures are relayed (all four languages) (#949) | Low | 2026-12-23 |
 | TD-043 | classifier-judge-options-20261223 | A malformed value for an older router key, such as `base_threshold`, fails the load without naming the key; `src/config/router/judge_keys.rs` covers only the two newest keys (#951) | Low | 2026-12-23 |
 | TD-044 | classifier-judge-options-20261223 | The doc comment on `RouteSource::DrivenFailOpen` (`src/routing/outcome.rs`) does not mention a turn over `judge_max_images` (#952) | Low | 2026-12-23 |
-| TD-045 | decision-model-judge-20261223 | A decision model name that matches a `[[route_prefixes]]` prefix or a `[[server.codex_endpoint.routes]]` model is not rejected at load | Low | 2026-12-24 |
-| TD-046 | decision-model-judge-20261223 | `src/config/router/classifier.rs` (543 lines) and `src/routing/driven/build.rs` (540) exceed the 500-line guideline | Low | 2026-12-24 |
+| TD-045 | decision-model-judge-20261223 | A decision model name that matches a `[[route_prefixes]]` prefix or a `[[server.codex_endpoint.routes]]` model is not rejected at load (#955) | Low | 2026-12-24 |
+| TD-046 | decision-model-judge-20261223 | `src/config/router/classifier.rs` (543 lines) and `src/routing/driven/build.rs` (540) exceed the 500-line guideline (#956) | Low | 2026-12-24 |
+| TD-047 | cache-aware-stage-20261224 | `src/routing/stage/store.rs` (639 lines) and `src/stream_metrics/spend_tap.rs` (510) exceed the 500-line guideline (#960) | Low | 2026-12-24 |
 
 ## Resolved
 
@@ -56,4 +57,7 @@
 | TD-021 | anthropic-account-refusal-20261022 | `classify` did not require the top-level `"type": "error"`, so a third-party body without it advanced the chain (#825) | #825 | 2026-10-23 |
 | TD-024 | inbound-jwt-header-cookie-20261030 | `tests/inbound_codex_jwt_slots.rs` was 558 lines, over the 500-line guideline; the shared harness moved to `tests/common/codex_jwt.rs` (158 lines), leaving the test at 445 lines | #883 | 2026-11-02 |
 | TD-034 | wif-token-exchange-20261121 | Exchange endpoint has no rate limiting (#914) | #917 | 2026-11-23 |
-| TD-040 | escalation-return-20261223 | The gated drive deadline includes the wait behind another held turn, so a queued turn could lose its completed answer to a `502` when the deadline ended during its judge call | #948: an escalation judge is capped at what is left of the drive | 2026-12-24 |
+| TD-040 | escalation-return-20261223 | The gated drive deadline includes the wait behind another held turn, so a queued turn could lose its completed answer to a `502` when the deadline ended during its judge call | #958 | 2026-12-24 |
+| TD-048 | cache-aware-stage-20261224 | Comments in `src/proxy/failover.rs`, `src/routing/stage.rs`, and `src/routing/stage/store.rs` say a `count_tokens` probe reaches the same tier as the real turn; it can differ when the turn sees a newer record or asks a judge (#961) | #964 | 2026-12-24 |
+| TD-049 | cache-aware-stage-20261224 | With hint headers on, `auxiliary` requests of a session can enter the usage history of a `cache_aware` router; only the auto-mode classifier request is kept out (#962) | #965 | 2026-12-24 |
+| TD-050 | cache-aware-stage-20261224 | The stage router example in `shunt.toml.example` uses the removed `[models.stage_router]` table, so uncommenting it fails to load; already on `main` (#963) | #964 | 2026-12-24 |

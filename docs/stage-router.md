@@ -50,6 +50,9 @@ classifier is configured, and they are unchanged by the driven lane.
 | `src/routing/handoff.rs` | `handoff_notes`: which note a decision earns, and the system-block append |
 | `src/routing/outcome.rs` | `RouterOutcome` / `RouteSource`, the per-type observability record |
 | `src/routing/stage/store/decide.rs` | Pin resolution, the capable hold, eviction, fingerprint |
+| `src/routing/stage/store/history.rs` | Usage history of a `cache_aware` pin (§4.3) |
+| `src/routing/stage/cache_check.rs` | The `cache_aware` estimate and comparison (§4.3) |
+| `src/stream_metrics/spend_tap/history.rs` | Reads a served response's usage into that history |
 | `src/adapters/noop.rs` | The `noop` synthesized turn |
 | `src/routing/context.rs` | `RouterContext` — the `x-claude-code-*` request hints |
 | `src/routing/stage.rs` | `StageContext`, `select`, `decide`, tier → target |
@@ -213,6 +216,7 @@ parent's.
 | Efficient → Capable | Immediate on any scorer-made decision |
 | Capable → Efficient | `dwell_turns >= min_dwell_turns` **and** confidence `>= deescalate_threshold` **and** a scorer-made decision |
 | `fall_open` / `no_signal` / `ambiguous` / `capable_hold` | Cannot move a pin in either direction |
+| `cache_aware` on, and a move no hard signal forces costs too much | Stays on the pinned tier; reported as source `cache_stay` (§4.3) |
 | Fingerprint mismatch or TTL expiry | That entry alone is treated as absent |
 
 The confidence gate admits no exemption. It used to carry one, for libsy's
@@ -362,6 +366,111 @@ the fingerprint. A `count_tokens` probe reads the latch like any other turn but
 records nothing, so it cannot set one. A request with no session id has no pin
 to latch onto, so its header counts for that turn alone.
 
+### 4.3 The cache cost check
+
+`cache_aware = true` (default `false`) adds one gate after the ones above. It runs
+only for a move they already allowed, and again in `proxy::failover` when a judge
+verdict would change the tier. `max_cache_penalty` (default `2.5`) is its limit.
+The user-facing account, with every limit of the estimate, is in the
+[guide](https://shunt.sh/guides/stage-router/#checking-the-cache-cost-of-a-move).
+
+**The rule.** `NextCall::exceeds` blocks a move when
+`switch > max(stay, max_cache_penalty × same_usage)`. `stay` is the next call on
+the current tier. `switch` is that call on the destination. `same_usage` is the
+current tier's predicted tokens at the destination's rates, which is the bill if the
+move lost no cache. Comparing amounts needs no division, so a free destination is
+safe. A small relative tolerance keeps a move exactly at the limit on the allowed
+side.
+
+**The exemptions.** Source `override` (critical error, repeated failure,
+compaction) skips the check. A request without a session id has no history, and a
+first turn has no pin to stay on.
+
+**The estimate.** The tokens come from `switchyard-costs` `=0.5.0`
+(`SessionState::predict_usage`). For each tier it needs at least 3 calls, with a
+prompt size and token counts, and at least 2 calls of the matching kind that
+reported a cache-read count. The kind is a stay for the current tier and a return
+for the destination; the first visit is neither. It uses the last 32 sizes and the
+last 8 stays or returns. The first visit to a tier and the first two returns to it
+are therefore never blocked. Without an estimate, without a price for either tier,
+or when the newest record is from the other tier, the move stands. It also stands
+while dispatch would skip the first upstream of either tier after an account
+refusal (issue #817): neither that upstream's cache nor its price is the one the
+move would meet. The check and dispatch share one rule
+(`proxy::failover::refusal::drop_skipped_routes`), so a passthrough upstream and a
+chain whose members are all skipped are judged as configured. The predictor looks
+at the next call only and does not model cache expiry.
+
+**The prices.** `PriceTable::resolve` for the first upstream of each tier, with the
+arguments spend tracking bills with. Overrides and the multiplier apply whether or
+not `[server.spend]` is on. The unknown-model rate does not count as a price. The
+built-in catalog holds Claude models only, so a GPT tier needs an override. An
+override needs `[server.spend]`, which turns metering and enforcement on and
+requires `[server.admin]`. One-hour cache writes have no rate of their own and are
+priced as ordinary ones. On subscription accounts list prices only stand in for
+quota use.
+
+**The history.** Each live pin of a `cache_aware` router owns at most 64 records:
+tier, inbound body size, and token counts, never text. It goes with the pin, so
+expiry, eviction, a changed router table, and a restart all clear it. A response
+holds a weak reference and records nothing once its pin is gone. A full list drops
+the oldest record inside a run of three of the tier with the most records, or
+the oldest record when there is no such run, so a long stay does not erase the other
+tier's returns. Recorded are complete successful
+responses with a nonzero output count, served by the tier's own first upstream. Not
+recorded are cut streams, failover answers, `count_tokens`, judge calls,
+auto-mode classifier requests, and `auxiliary` requests. The
+prompt size is the inbound body in bytes, measured the same way when recording and
+when estimating.
+
+The history numbers the turns it hands a recorder. While the latest of them has no
+record, which cache is warm is unknown, so the move stands until a reply is
+recorded again. A record that follows a missing or a late one keeps its size for
+calibration but gives no cache evidence. Records are kept in turn order even when
+a reply finishes late: a turn both decided and committed before another always
+comes first. Turns that ran at the same time and were decided in one order but
+committed in the other otherwise keep the order their replies finished in.
+
+Two kinds of request carry the session id but are no turn of the conversation: an
+auto-mode classifier request, recognized by the opening of its system prompt
+(`is_classifier_request`), and a title, summary, or other maintenance call,
+recognized by `x-claude-code-request-class: auxiliary`. Each takes no turn number,
+gets no recorder, and leaves the records as they are. It writes the pin and counts
+toward dwell like any other request. Without the hint headers there is no class to
+read, so an auxiliary call is recorded like a turn. A `compaction` request sends the
+conversation itself and is always recorded like a turn.
+
+Each record also carries the identity of the upstream
+that served it, the provider and the upstream model. When a tier's first upstream
+changes in a config reload, the pin stays but the check ignores every record up to
+the last one that names the old upstream.
+
+The Responses translator and the `antigravity_cli` adapter report
+`cache_read_input_tokens: 0` when the upstream sent no count. The history cannot
+tell that from a real miss. On the current tier the check then blocks too little; on
+the destination it can block too much.
+
+The adapter behind `gemini` and `antigravity` providers reports no cache-read count
+at all, so there is nothing to estimate reuse from. The Cursor adapter reads no token
+counts from Cursor and fills in constants, so shunt records no call served by a
+Cursor upstream. The check never blocks a move to or from a tier whose first upstream
+is of one of these kinds.
+
+**A blocked move is a stayed turn.** It opens no hold, adds no handoff note, and
+counts no flip, and dwell goes on counting. A scorer move that was blocked consults
+no judge. A blocked verdict keeps the call it cost: `shunt.router.judge_calls`
+records `decided`, and `max_judge_calls` is charged. The pin stays on the picker's
+default tier, because only a fall-open turn consults the judge, so the next
+undecided turn that `classify_trigger` allows asks again until the budget is spent.
+A blocked move also adds no usage for the destination, so later estimates rest on
+the same old records.
+
+A `count_tokens` probe runs the scorer's check too, but it consults no judge and
+may read a history that has since gained a record, so even on a pinned session it
+can name a different tier than the real turn. Every estimate is logged with its
+three costs, at `info` when it blocks and at `debug` otherwise. With the key
+absent there is no history and no check.
+
 ## 5. Resolution and the client-facing id
 
 `routing::resolve_chain` resolves a router's chosen target through the ordinary
@@ -415,7 +524,8 @@ narrowing it to the escalations a signal actually drove.
 `validate_stage_router` rejects: a target that is itself a router (covers
 self-targeting), a blank target, a threshold outside `(0.0, 1.0]` — written as
 `!(v > 0.0 && v <= 1.0)` so that `NaN`, which compares false against every bound,
-is rejected too — a `recent_turn_window` of `0`, and a router **id** containing
+is rejected too — a `recent_turn_window` of `0`, a `max_cache_penalty` that is not
+finite, is below `1`, or is set without `cache_aware = true`, and a router **id** containing
 `[1m]` (the check is on the entry's own id, not its targets). Declaring both
 `router` and `upstream_model` on one entry is rejected separately, by
 `StageRouterWithUpstreamMap`.
@@ -512,7 +622,8 @@ chosen tier routes to, and `x-gateway-route-source` is
 one: `random` reports `random` for a fresh draw and `random_session` for a
 hash-pinned arm, `noop` reports `noop`, and `auto` reports the stage router's
 own labels because it *is* the stage router under a preset. A held turn reports
-`capable_hold` (§4). A turn the `[models.subagents]` overlay diverted reports
+`capable_hold` (§4), and a move the cache cost check blocked reports `cache_stay`
+(§4.3). A turn the `[models.subagents]` overlay diverted reports
 `subagent_type` for a `by_type` hit and `subagent` for the `target` fallback
 (`routing-algorithms.md` §4). Both are omitted only when neither a router nor an
 overlay decided the turn — sent empty, a client could not tell "routed to the

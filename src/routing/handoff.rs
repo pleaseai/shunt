@@ -132,6 +132,7 @@ mod tests {
             StageSource::Scorer(DecisionSource::FallOpen),
             StageSource::Scorer(DecisionSource::Ambiguous),
             StageSource::Sticky,
+            StageSource::CacheStay,
             StageSource::NoSignal,
         ] {
             assert_eq!(
