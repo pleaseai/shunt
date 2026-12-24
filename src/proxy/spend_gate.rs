@@ -190,7 +190,7 @@ fn refusal(
     for (name, value) in rate_limit {
         headers.insert(name, value);
     }
-    Box::new(ForwardError::new(message, Box::new(response)))
+    Box::new(ForwardError::refused(message, Box::new(response)))
 }
 
 #[cfg(test)]
