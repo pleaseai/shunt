@@ -18,7 +18,9 @@
 - Full test suite: `cargo test --all-features --workspace`
 - Format check: `cargo fmt --all --check`
 - Lints: `cargo clippy --all-targets --all-features -- -D warnings`
-- CI runs format, clippy, and tests with `RUSTFLAGS=-D warnings`.
+- CI runs format, clippy, and tests with `RUSTFLAGS=-D warnings`, on the Rust
+  version pinned as `RUST_VERSION` in `.github/workflows/ci.yml`. Another local
+  version can report different lints; run `cargo +<version> clippy …` to match CI.
 - `tests/prefill_router.rs` runs in the default-build CI step for the
   feature-off load error; its feature-on live test skips itself unless
   `SHUNT_PREFILL_ROUTER_CHECKPOINT` names a checkpoint and

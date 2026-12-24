@@ -15,6 +15,11 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # Pinned rather than `stable`: each new Rust release adds clippy lints, and
+  # `-D warnings` turns them into failures on `main` and every open PR at once.
+  # Bump it in its own PR, together with the lint fixes the new version needs.
+  # CodSpeed pins its own version in codspeed.yml, for its baseline.
+  RUST_VERSION: "1.101.0"
 
 jobs:
   test:
@@ -50,6 +55,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
 
       # After the toolchain step: the cache key hashes the `rustc` on PATH.
@@ -170,6 +176,7 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: ${{ env.RUST_VERSION }}
           components: llvm-tools-preview
 
       - name: Set up mbx cache
