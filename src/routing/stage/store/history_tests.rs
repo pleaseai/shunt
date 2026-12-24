@@ -196,6 +196,19 @@ fn a_late_reply_is_placed_at_its_turn() {
     );
 }
 
+/// A turn with no order against the late one does not hide an earlier one that
+/// followed it in both orders.
+#[test]
+fn a_late_reply_precedes_every_turn_that_followed_it() {
+    let history = Arc::<UsageHistory>::default();
+    let [a, b, c] = [2, 3, 1].map(|seq| HistoryRecorder::for_decision(&history, Capable, seq));
+    b.record(100, &usage(2));
+    c.record(100, &usage(3));
+    a.record(100, &usage(1));
+    let inputs: Vec<_> = history.records().iter().map(|r| r.input).collect();
+    assert_eq!(inputs, [1, 2, 3]);
+}
+
 #[test]
 fn a_late_reply_keeps_its_place_in_a_full_history() {
     let history = Arc::<UsageHistory>::default();

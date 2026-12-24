@@ -60,9 +60,9 @@ pub(crate) fn upstream_identity(provider: &str, upstream_model: &str) -> u64 {
 /// The history as one read under one lock saw it.
 pub(crate) struct UsageSnapshot {
     /// In turn order, oldest first. A turn precedes another only when it was
-    /// both decided and committed before it. Turns where the two disagree ran
-    /// at the same time, have no order of their own, and keep the order their
-    /// replies finished in.
+    /// both decided and committed before it, and then it always comes first.
+    /// Turns where the two disagree ran at the same time and otherwise keep the
+    /// order their replies finished in.
     pub(crate) records: Vec<UsageRecord>,
     /// Whether the latest turn that got a recorder has a record.
     pub(crate) latest_recorded: bool,
@@ -96,8 +96,8 @@ impl UsageHistory {
     }
 
     /// Adds `record` in turn order ([`UsageSnapshot::records`]): before the
-    /// records at the end that were both decided (`seq`) and committed (`turn`)
-    /// after it.
+    /// first record that was both decided (`seq`) and committed (`turn`) after
+    /// it.
     fn push(&self, seq: u64, turn: u64, mut record: UsageRecord) {
         let mut log = self.log();
         record.after_gap = log
@@ -109,10 +109,11 @@ impl UsageHistory {
             log.records.remove(evicted);
             log.order.remove(evicted);
         }
-        let mut at = log.order.len();
-        while at > 0 && log.order[at - 1].0 > seq && log.order[at - 1].1 > turn {
-            at -= 1;
-        }
+        let at = log
+            .order
+            .iter()
+            .position(|&(s, t)| s > seq && t > turn)
+            .unwrap_or(log.order.len());
         log.order.insert(at, (seq, turn));
         log.records.insert(at, record);
     }

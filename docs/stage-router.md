@@ -427,8 +427,9 @@ The history numbers the turns it hands a recorder. While the latest of them has 
 record, which cache is warm is unknown, so the move stands until a reply is
 recorded again. A record that follows a missing or a late one keeps its size for
 calibration but gives no cache evidence. Records are kept in turn order even when
-a reply finishes late. Turns that ran at the same time and were decided in one
-order but committed in the other keep the order their replies finished in.
+a reply finishes late: a turn both decided and committed before another always
+comes first. Turns that ran at the same time and were decided in one order but
+committed in the other otherwise keep the order their replies finished in.
 
 An auto-mode classifier request carries its parent's session id but is no turn of
 the conversation. It is recognized by the opening of its system prompt
