@@ -1514,6 +1514,10 @@ escalate or release the shared session. When none has any left, only
 With it on, libsy appends its reversible-routing instructions to the judge
 prompt, a custom one included.
 
+The wait behind a held turn counts against the waiting turn's own drive
+deadline. An escalation judge gets no more than is left of it, so a queued turn
+whose model call completed is served as for any judge timeout (#948).
+
 ### Capture, terminality, and replay
 
 A gated turn is made **in the caller's own mode**:
