@@ -20,9 +20,12 @@ description: 让一个模型 id 依据对话最近的 tool-result 历史(而非�
 - `tool_use.name` —— 助手调用了哪个工具
 - `tool_result.is_error` —— 结果是否以失败返回
 
-两者都是 Anthropic Messages 线路格式的核心字段。路由器不读系统提示、不读用户文本、也不读
-工具参数,因此不会继承那些对提示词形状做指纹识别、每逢 Claude Code 发版就失效的代理的失败
-模式。
+两者都是 Anthropic Messages 线路格式的核心字段。路由器在给轮次评分时不读系统提示、不读
+用户文本、也不读工具参数,因此不会继承那些对提示词形状做指纹识别、每逢 Claude Code 发版就
+失效的代理的失败模式。
+
+评分之外有一个例外。打开 `cache_aware` 后,路由器会查看系统提示的开头,以识别 auto mode
+分类器请求。这类请求不是对话的轮次,不会计入用量历史。
 
 `tool_result` 块**不携带**工具名称。唯一的关联是 `tool_use_id` → `tool_use.id`,这个连接是
 整个提取器赖以立足的唯一支点。

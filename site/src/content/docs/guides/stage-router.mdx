@@ -24,9 +24,13 @@ Only **structured protocol metadata** from the request body:
 - `tool_result.is_error` — whether the result came back as a failure
 
 Both are load-bearing fields of the Anthropic Messages wire format. The router
-never reads the system prompt, the user's text, or a tool's arguments, so it does
-not inherit the failure mode of proxies that fingerprint prompt shape and break
-on the next Claude Code release.
+scores a turn without reading the system prompt, the user's text, or a tool's
+arguments, so it does not inherit the failure mode of proxies that fingerprint
+prompt shape and break on the next Claude Code release.
+
+There is one exception, outside the scoring. With `cache_aware` on, the router
+checks how the system prompt opens to recognize an auto-mode classifier request,
+which is no turn of the conversation and stays out of the usage history.
 
 A `tool_result` block does **not** carry the tool's name. The only link is
 `tool_use_id` → `tool_use.id`, and that join is the single point the whole
