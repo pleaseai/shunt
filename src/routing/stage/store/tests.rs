@@ -85,6 +85,8 @@ pub(super) fn router() -> StageRouterConfig {
         recent_turn_window: 3,
         min_dwell_turns: 3,
         deescalate_threshold: None,
+        cache_aware: false,
+        max_cache_penalty: None,
         session_ttl_seconds: 3600,
         capable_hold_turns: 0,
         tool_semantics: Default::default(),
@@ -334,6 +336,46 @@ fn a_reconfigured_router_abandons_its_pins() {
         StageTier::Efficient,
         "a pin made under a different table must not bind the new one"
     );
+}
+
+/// Turning the check on, or moving its limit, is a table change. Writing the
+/// default limit out is not.
+#[test]
+fn a_reload_that_changes_a_cache_check_key_abandons_its_pins() {
+    let off = router();
+    let on = StageRouterConfig {
+        cache_aware: true,
+        ..router()
+    };
+    let written_default = StageRouterConfig {
+        max_cache_penalty: Some(crate::config::DEFAULT_MAX_CACHE_PENALTY),
+        ..on.clone()
+    };
+    let raised = StageRouterConfig {
+        max_cache_penalty: Some(4.0),
+        ..on.clone()
+    };
+
+    for (case, before, after, expected) in [
+        ("switched on", &off, &on, StageTier::Efficient),
+        ("switched off", &on, &off, StageTier::Efficient),
+        ("new limit", &on, &raised, StageTier::Efficient),
+        ("default written", &on, &written_default, StageTier::Capable),
+    ] {
+        let store = StageRouterStore::new();
+        pin(&store, before, capable(), 5);
+
+        let decision = store.apply_now(
+            "claude-auto",
+            Some(SESSION),
+            after,
+            efficient(0.6),
+            false,
+            Instant::now(),
+        );
+
+        assert_eq!(decision.tier, expected, "{case}");
+    }
 }
 
 #[test]
@@ -1089,10 +1131,12 @@ fn a_committed_escalation_is_reported_as_a_flip() {
         false,
         start + Duration::from_secs(1),
     );
-    let flip = store.commit(
-        pin.expect("the escalating turn earns a pin"),
-        start + Duration::from_secs(1),
-    );
+    let flip = store
+        .commit(
+            pin.expect("the escalating turn earns a pin"),
+            start + Duration::from_secs(1),
+        )
+        .flip;
 
     assert_eq!(flip, Some((StageTier::Efficient, StageTier::Capable)));
 }
@@ -1138,14 +1182,18 @@ fn two_concurrent_turns_that_agree_report_one_flip() {
         start + Duration::from_secs(2),
     );
 
-    let first = store.commit(
-        first.expect("the first turn earns a pin"),
-        start + Duration::from_secs(2),
-    );
-    let second = store.commit(
-        second.expect("the second turn earns a pin"),
-        start + Duration::from_secs(2),
-    );
+    let first = store
+        .commit(
+            first.expect("the first turn earns a pin"),
+            start + Duration::from_secs(2),
+        )
+        .flip;
+    let second = store
+        .commit(
+            second.expect("the second turn earns a pin"),
+            start + Duration::from_secs(2),
+        )
+        .flip;
 
     assert_eq!(
         first,
@@ -1184,7 +1232,9 @@ fn a_superseded_commit_reports_no_flip() {
     );
 
     store.commit(newer.expect("the newer turn earns a pin"), start);
-    let flip = store.commit(older.expect("the older turn earns a pin"), start);
+    let flip = store
+        .commit(older.expect("the older turn earns a pin"), start)
+        .flip;
 
     assert_eq!(flip, None);
 }
@@ -1218,7 +1268,9 @@ fn a_pin_that_expired_is_not_flipped_away_from() {
         false,
         resumed,
     );
-    let flip = store.commit(pin.expect("the resumed turn earns a pin"), resumed);
+    let flip = store
+        .commit(pin.expect("the resumed turn earns a pin"), resumed)
+        .flip;
 
     assert_eq!(flip, None);
 }
@@ -1244,7 +1296,7 @@ fn only_a_turn_that_moves_an_existing_pin_commits_a_transition() {
     let turn = |estimate, at| {
         let applied =
             store.apply_session("claude-auto", Some(SESSION), &router, estimate, false, at);
-        let flip = applied.pin.and_then(|pin| store.commit(pin, at));
+        let flip = applied.pin.and_then(|pin| store.commit(pin, at).flip);
         (applied.decision.source, flip)
     };
 
@@ -1293,6 +1345,8 @@ mod capable_hold {
             // the hold is the only thing the test can be measuring.
             min_dwell_turns: 0,
             deescalate_threshold: Some(0.5),
+            cache_aware: false,
+            max_cache_penalty: None,
             capable_hold_turns: turns,
             ..router()
         }
@@ -1470,6 +1524,8 @@ mod capable_hold {
         let router = StageRouterConfig {
             min_dwell_turns: 0,
             deescalate_threshold: Some(0.5),
+            cache_aware: false,
+            max_cache_penalty: None,
             ..router()
         };
         assert_eq!(router.capable_hold_turns, 0);

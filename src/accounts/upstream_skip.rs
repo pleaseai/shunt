@@ -84,6 +84,14 @@ impl UpstreamSkips {
     }
 }
 
+/// No windows, for tests that must name a table and record nothing in it.
+#[cfg(test)]
+pub(crate) fn no_skips_for_tests() -> &'static UpstreamSkips {
+    static SKIPS: std::sync::LazyLock<UpstreamSkips> =
+        std::sync::LazyLock::new(UpstreamSkips::default);
+    &SKIPS
+}
+
 /// Whether `upstream` is inside an unexpired window at `now`; an expired
 /// entry is dropped on the way.
 fn skipped_at(until: &mut HashMap<String, Instant>, upstream: &str, now: Instant) -> bool {

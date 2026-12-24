@@ -82,6 +82,24 @@ pub struct StageRouterConfig {
     /// read it through [`StageRouterConfig::deescalate_threshold`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deescalate_threshold: Option<f64>,
+    /// Turns on the prompt-cache cost check for moves between the tiers. Off by
+    /// default.
+    #[serde(
+        default,
+        deserialize_with = "super::judge_keys::cache_aware",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub cache_aware: bool,
+    /// The highest cache penalty the check accepts for a move: at least `1.0`,
+    /// and set only with `cache_aware`. Defaults to
+    /// [`DEFAULT_MAX_CACHE_PENALTY`]; read it through
+    /// [`StageRouterConfig::max_cache_penalty`].
+    #[serde(
+        default,
+        deserialize_with = "super::judge_keys::max_cache_penalty",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub max_cache_penalty: Option<f64>,
     /// How long a session's pinned tier survives without traffic.
     #[serde(default = "default_session_ttl_seconds")]
     pub session_ttl_seconds: u64,
@@ -263,6 +281,8 @@ pub const DEFAULT_CONFIDENCE_THRESHOLD: f64 = 0.5;
 /// warm prompt-cache prefix and any `previous_response_id` continuation, so
 /// coming back down must clear a higher bar than going up.
 pub const DEFAULT_DEESCALATE_THRESHOLD: f64 = 0.75;
+/// The cache penalty limit of a `cache_aware` router that names none.
+pub const DEFAULT_MAX_CACHE_PENALTY: f64 = 2.5;
 
 fn default_confidence_threshold() -> f64 {
     DEFAULT_CONFIDENCE_THRESHOLD
@@ -286,6 +306,12 @@ impl StageRouterConfig {
     pub fn deescalate_threshold(&self) -> f64 {
         self.deescalate_threshold
             .unwrap_or(DEFAULT_DEESCALATE_THRESHOLD)
+    }
+
+    /// The effective cache penalty limit, applying the default when the
+    /// operator left the key out.
+    pub fn max_cache_penalty(&self) -> f64 {
+        self.max_cache_penalty.unwrap_or(DEFAULT_MAX_CACHE_PENALTY)
     }
 
     /// Both configured targets, in the order they are declared.
@@ -326,6 +352,8 @@ impl StageRouterConfig {
             recent_turn_window: default_recent_turn_window(),
             min_dwell_turns: default_min_dwell_turns(),
             deescalate_threshold: None,
+            cache_aware: false,
+            max_cache_penalty: None,
             session_ttl_seconds: default_session_ttl_seconds(),
             capable_hold_turns: 0,
             tool_semantics: ToolSemanticsConfig::default(),

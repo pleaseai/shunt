@@ -12,8 +12,11 @@ use axum::{
 };
 use http_body::{Frame, SizeHint};
 
-use super::{floor_tokens, responses, SpendTap, UsageHolder};
-use crate::{gateway::spend::meter::RequestUsage, stream_metrics::Protocol};
+use super::{floor_tokens, history, responses, UsageHolder, UsageTaps};
+use crate::{
+    gateway::spend::meter::RequestUsage, routing::stage::store::ReportedUsage,
+    stream_metrics::Protocol,
+};
 
 /// Bytes of a non-streamed body kept for the end-of-body `usage` parse. A
 /// Messages reply is bounded by `max_tokens`, so a real one is far below this;
@@ -31,7 +34,7 @@ pub(in crate::stream_metrics) struct JsonSpendBody {
 }
 
 struct JsonSpend {
-    tap: SpendTap,
+    taps: UsageTaps,
     protocol: Protocol,
     /// The body so far; `None` once it outgrew `bound`.
     kept: Option<Vec<u8>>,
@@ -43,17 +46,26 @@ struct JsonSpend {
 }
 
 impl JsonSpendBody {
-    pub(in crate::stream_metrics) fn new(inner: Body, tap: SpendTap, status: StatusCode) -> Self {
-        Self::with_bound(inner, tap, status, MAX_JSON_TEE_BYTES)
+    pub(in crate::stream_metrics) fn new(
+        inner: Body,
+        taps: impl Into<UsageTaps>,
+        status: StatusCode,
+    ) -> Self {
+        Self::with_bound(inner, taps, status, MAX_JSON_TEE_BYTES)
     }
 
-    pub(super) fn with_bound(inner: Body, tap: SpendTap, status: StatusCode, bound: usize) -> Self {
-        // Only a `2xx` reply is ever billed, so any other status is not even
-        // copied.
+    pub(super) fn with_bound(
+        inner: Body,
+        taps: impl Into<UsageTaps>,
+        status: StatusCode,
+        bound: usize,
+    ) -> Self {
+        // Only a `2xx` reply is ever billed or recorded, so any other status
+        // is not even copied.
         Self {
             inner,
             spend: status.is_success().then(|| JsonSpend {
-                tap,
+                taps: taps.into(),
                 protocol: Protocol::Anthropic,
                 kept: Some(Vec::new()),
                 bytes: 0,
@@ -111,15 +123,21 @@ impl JsonSpend {
     /// byte was ever polled (a body dropped before the client read it), which
     /// stays unmetered.
     fn settle(self) {
-        let (usage, input_reported) = json_usage_parts(
+        let read = json_usage_parts(
             self.protocol,
             self.kept.as_deref(),
             self.bytes,
             self.truncated,
         );
+        if let (Some(history), Some(usage)) = (&self.taps.history, read.reported) {
+            history.record(&usage);
+        }
+        let Some(spend) = self.taps.spend else {
+            return;
+        };
         let estimate =
-            matches!(self.protocol, Protocol::Responses) && !input_reported && self.bytes > 0;
-        self.tap.record_estimating_input(usage, estimate);
+            matches!(self.protocol, Protocol::Responses) && !read.input_reported && self.bytes > 0;
+        spend.record_estimating_input(read.billable, estimate);
     }
 }
 
@@ -149,21 +167,45 @@ pub(super) fn json_usage_for(
     bytes: u64,
     truncated: bool,
 ) -> RequestUsage {
-    json_usage_parts(protocol, kept, bytes, truncated).0
+    json_usage_parts(protocol, kept, bytes, truncated).billable
 }
 
-/// [`json_usage_for`], plus whether the body's usage block reported the input.
+/// What a whole JSON message says about its usage.
+struct JsonUsage {
+    /// What billing charges, floors included.
+    billable: RequestUsage,
+    /// Whether the body's usage block reported the input.
+    input_reported: bool,
+    /// The body's own counts, for the usage history: `None` when a count is
+    /// missing or the message was synthesized after a cut.
+    reported: Option<ReportedUsage>,
+}
+
+/// [`json_usage_for`], plus what the body itself reported.
 fn json_usage_parts(
     protocol: Protocol,
     kept: Option<&[u8]>,
     bytes: u64,
     truncated: bool,
-) -> (RequestUsage, bool) {
+) -> JsonUsage {
     let mut usage = RequestUsage::default();
     let mut input_reported = false;
+    let mut cache_read_reported = false;
     // `Some(reported)` when the body carried a usage block; `reported` is its
     // own output count, if it had one.
-    let parsed = kept.and_then(|kept| usage_block(protocol, kept, &mut usage, &mut input_reported));
+    let parsed = kept.and_then(|kept| {
+        usage_block(
+            protocol,
+            kept,
+            &mut usage,
+            &mut input_reported,
+            &mut cache_read_reported,
+        )
+    });
+    // Read before the floors below raise the output.
+    let reported = (input_reported && !truncated && matches!(parsed, Some(Some(_))))
+        .then(|| history::reported(&usage.tokens, cache_read_reported))
+        .flatten();
     let reported_zero = parsed == Some(Some(0));
     let missing_output = parsed == Some(None);
     let raise_to_floor = truncated || reported_zero;
@@ -191,7 +233,11 @@ fn json_usage_parts(
     if let Some(floor) = content_floor.filter(|_| raise_to_floor) {
         usage.tokens.output_tokens = usage.tokens.output_tokens.max(floor);
     }
-    (usage, input_reported)
+    JsonUsage {
+        billable: usage,
+        input_reported,
+        reported,
+    }
 }
 
 /// Applies the body's `usage` block to `usage`. `None` when the body has no
@@ -201,6 +247,7 @@ fn usage_block(
     kept: &[u8],
     usage: &mut RequestUsage,
     input_reported: &mut bool,
+    cache_read_reported: &mut bool,
 ) -> Option<Option<u64>> {
     if matches!(protocol, Protocol::Responses) {
         let fields = serde_json::from_slice::<responses::ResponseHolder>(kept)
@@ -211,6 +258,8 @@ fn usage_block(
         return Some(reported.then_some(usage.tokens.output_tokens));
     }
     let fields = serde_json::from_slice::<UsageHolder>(kept).ok()?.usage?;
+    *input_reported = fields.input_tokens.is_some();
+    *cache_read_reported = fields.cache_read_input_tokens.is_some();
     fields.apply_to(usage);
     Some(fields.output_tokens)
 }

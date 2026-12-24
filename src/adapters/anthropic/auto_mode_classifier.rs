@@ -264,7 +264,7 @@ fn classifier_blocks(request: &Value) -> Option<&Vec<Value>> {
 }
 
 /// Whether `request` carries the auto-mode classifier's request shape.
-pub(super) fn is_classifier_request(request: &Value) -> bool {
+pub(crate) fn is_classifier_request(request: &Value) -> bool {
     classifier_blocks(request).is_some()
 }
 

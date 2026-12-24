@@ -371,9 +371,9 @@ pub(super) struct ChainStreamRequest {
     /// when that turn is replayed, and the winner it needs travels on the
     /// response as a [`ChainStreamWinner`] extension instead.
     pub(super) observe_stream: bool,
-    /// The served-response spend hook, pointed at the winner when one is
+    /// The served-response usage hook, pointed at the winner when one is
     /// selected. Used only when `observe_stream` is set.
-    pub(super) spend: Option<stream_metrics::SpendTap>,
+    pub(super) taps: stream_metrics::UsageTaps,
 }
 
 /// Which upstream won an unobserved committed stream, filled in as the stream
@@ -491,7 +491,7 @@ pub(super) async fn forward_chain_stream(
         started_at,
         router_stamp,
         observe_stream,
-        spend,
+        taps,
     } = request;
     // Read before the body moves into the chain: the committed stream's
     // `message_delta` carries the auto-mode classifier's answer, which only a
@@ -559,7 +559,7 @@ pub(super) async fn forward_chain_stream(
     let closure_meters_slot = winner_meters_slot.clone();
     let refusal_slot = RefusalSlot::default();
     let closure_refusal = refusal_slot.clone();
-    let closure_spend = spend.clone();
+    let closure_taps = taps.clone();
     // One chain, one token estimate: the first opted-in attempt starts the
     // bounded blocking encode and later opted-in attempts reuse the same
     // compute (see `ChainEstimate`) instead of re-tokenizing the identical
@@ -591,7 +591,7 @@ pub(super) async fn forward_chain_stream(
             let winner_slot = closure_slot.clone();
             let winner_model_slot = closure_model_slot.clone();
             let refusal_slot = closure_refusal.clone();
-            let spend = closure_spend.clone();
+            let taps = closure_taps.clone();
             let winner_upstream_slot = closure_upstream_slot.clone();
             let winner_meters_slot = closure_meters_slot.clone();
             let estimate_cache = estimate_cache.clone();
@@ -813,9 +813,7 @@ pub(super) async fn forward_chain_stream(
                                     // carries.
                                     // A passthrough winner is paid with the
                                     // caller's own credential: not billed.
-                                    if let Some(tap) = &spend {
-                                        tap.set_target(&target);
-                                    }
+                                    taps.set_target(&target);
                                     winner_meters_slot
                                         .store(target.meters, std::sync::atomic::Ordering::Relaxed);
                                     target.upstream_model.clone_into(
@@ -988,7 +986,7 @@ pub(super) async fn forward_chain_stream(
             winner_model_slot,
             attribution,
             started_at,
-            spend,
+            taps,
         )
     } else {
         let mut response = response;

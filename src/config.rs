@@ -41,8 +41,8 @@ pub use router::{
     StageClassifierConfig, StageRouterConfig, StageRouterPicker, ToolSemanticsConfig,
     DEFAULT_BASE_THRESHOLD, DEFAULT_CONFIDENCE_THRESHOLD, DEFAULT_DEESCALATE_THRESHOLD,
     DEFAULT_GATED_IDLE_MS, DEFAULT_GATED_MAX_BYTES, DEFAULT_GATED_MAX_DURATION_MS,
-    DEFAULT_JUDGE_MAX_RESPONSE_BYTES, DEFAULT_JUDGE_TIMEOUT_MS, DEFAULT_MAX_JUDGE_CALLS,
-    DEFAULT_MAX_OUTPUT_TOKENS,
+    DEFAULT_JUDGE_MAX_RESPONSE_BYTES, DEFAULT_JUDGE_TIMEOUT_MS, DEFAULT_MAX_CACHE_PENALTY,
+    DEFAULT_MAX_JUDGE_CALLS, DEFAULT_MAX_OUTPUT_TOKENS,
 };
 pub use secrets::Secret;
 pub use session::GatewaySessionConfig;
@@ -3173,6 +3173,10 @@ pub enum ConfigError {
     },
     #[error("models entry {model} router recent_turn_window must be at least 1")]
     InvalidStageRouterWindow { model: String },
+    #[error("models entry {model} router max_cache_penalty is {value}; it must be a finite number of at least 1.0")]
+    InvalidMaxCachePenalty { model: String, value: f64 },
+    #[error("models entry {model} router max_cache_penalty needs cache_aware = true; turn the check on or remove the key")]
+    MaxCachePenaltyWithoutCacheAware { model: String },
     #[error("model \"{model}\": [models.router] {key} must be at least 1")]
     ZeroCallBound { model: String, key: &'static str },
     #[error("model \"{model}\": judge target {key} = \"{target}\" resolves to passthrough upstream \"{provider}\"; a judge runs only on a credential the gateway injects")]
@@ -5836,6 +5840,7 @@ impl Config {
                 model: model_id.to_string(),
             });
         }
+        self.validate_cache_check(model_id, router)?;
         validate_tool_semantics(model_id, &router.tool_semantics)?;
         if let Some(notes) = &router.handoff_notes {
             if notes.escalation_note.trim().is_empty() {
@@ -10445,6 +10450,8 @@ id = "claude-sonnet-5"
                 recent_turn_window: 3,
                 min_dwell_turns: 3,
                 deescalate_threshold: None,
+                cache_aware: false,
+                max_cache_penalty: None,
                 session_ttl_seconds: 3600,
                 capable_hold_turns: 0,
                 tool_semantics: Default::default(),

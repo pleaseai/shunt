@@ -33,7 +33,9 @@ pub(crate) mod refusal;
 // classify statuses with these, and the split that moved the loop into `chain`
 // is not a change to where that rule is spelled.
 pub(crate) use chain::{failure_priority, is_advance_status};
-pub(crate) use refusal::{record_refusal, skip_refused_routes, AccountRefused};
+pub(crate) use refusal::{
+    drop_skipped_routes, record_refusal, skip_refused_routes, AccountRefused,
+};
 
 pub(super) async fn forward(
     state: AppState,
@@ -85,6 +87,9 @@ async fn forward_admitted(
             .to_string(),
             response,
         })?;
+    // The prompt size a `cache_aware` router keeps beside a call's token counts:
+    // the bytes as received, before anything below rewrites the body.
+    let prompt_bytes = body.len();
     let mut body = crate::request::RequestBody::parse(body.to_vec())
         .map_err(routing::invalid_routing_request)
         .map_err(|error| ForwardError {
@@ -125,6 +130,9 @@ async fn forward_admitted(
     let stage = routing::stage::StageContext {
         store: &state.stage_router,
         request: body.json(),
+        prompt_bytes,
+        prices: &state.spend_prices,
+        skips: state.accounts.upstream_skips(),
         headers,
         // A count_tokens probe must reach the same tier as the turn it is
         // measuring without recording it: Claude Code sends those with a history
@@ -354,17 +362,48 @@ async fn forward_admitted(
             verdict.label(),
         );
         if let routing::judge::JudgeOutcome::Decided(tier) = verdict {
-            let target = tier.target(stage_cfg);
-            routes = routing::resolve_target_chain(&state.config, target, &outcome.model);
-            outcome.target = target.to_string();
-            outcome.source = crate::routing::outcome::RouteSource::Stage(
-                tier,
-                crate::routing::stage::StageSource::Scorer(
-                    switchyard_libsy::DecisionSource::LlmClassifier,
-                ),
-            );
-            if let Some(pin) = pending.as_mut() {
-                pin.set_tier(tier);
+            // A `cache_aware` router asks of the verdict what it asks of the
+            // scorer: is the move worth the prompt cache it loses? The body and
+            // the clock are the ones the scorer's check used.
+            let kept = pending
+                .as_ref()
+                .filter(|pin| {
+                    stage_cfg.cache_aware
+                        && state.stage_router.verdict_costs_too_much(
+                            pin,
+                            tier,
+                            &routing::stage::CacheCheck {
+                                config: &state.config,
+                                router: stage_cfg,
+                                prices: &state.spend_prices,
+                                request: body.json(),
+                                skips: state.accounts.upstream_skips(),
+                                model: &outcome.model,
+                                prompt_bytes,
+                            },
+                            started_at,
+                        )
+                })
+                .map(|pin| pin.tier());
+            if let Some(current) = kept {
+                // The chain, the target, and the pin already name this tier.
+                outcome.source = crate::routing::outcome::RouteSource::Stage(
+                    current,
+                    crate::routing::stage::StageSource::CacheStay,
+                );
+            } else {
+                let target = tier.target(stage_cfg);
+                routes = routing::resolve_target_chain(&state.config, target, &outcome.model);
+                outcome.target = target.to_string();
+                outcome.source = crate::routing::outcome::RouteSource::Stage(
+                    tier,
+                    crate::routing::stage::StageSource::Scorer(
+                        switchyard_libsy::DecisionSource::LlmClassifier,
+                    ),
+                );
+                if let Some(pin) = pending.as_mut() {
+                    pin.set_tier(tier);
+                }
             }
         }
     }
@@ -451,7 +490,12 @@ async fn forward_admitted(
     // flip counter must count: two concurrent turns of one session decide
     // against the same snapshot, so a flip derived from that snapshot would be
     // counted twice for a session that moved once.
-    let stage_flip = pending.and_then(|pin| state.stage_router.commit(pin, started_at));
+    let routing::stage::store::Committed {
+        flip: stage_flip,
+        history,
+    } = pending
+        .map(|pin| state.stage_router.commit(pin, started_at))
+        .unwrap_or_default();
     if let Some(outcome) = &router_outcome {
         // `outcome.model`, not `requested_model`: the router was matched on the
         // id with any `[1m]` hint stripped, and the session was keyed on it too,
@@ -510,6 +554,12 @@ async fn forward_admitted(
         source: outcome.source.as_label(),
     });
 
+    // The tier's own first upstream, read before a skip window can drop it: an
+    // answer from any other one says nothing about the tier's cache. `None` for
+    // every request without a `cache_aware` stage router's pin.
+    let history = history
+        .zip(routes.first())
+        .and_then(|(recorder, first)| history_tap(&state.config, recorder, prompt_bytes, first));
     // The route list is final here, so an upstream inside a refusal skip
     // window drops out once, before either chain shape is built (#817).
     let mut base_headers = base_headers;
@@ -530,9 +580,12 @@ async fn forward_admitted(
         .await;
     }
 
-    // The served-response spend hook: `None` when nothing is metered. Built
-    // after the `count_tokens` return above, which is never metered.
-    let spend = crate::stream_metrics::SpendTap::for_request(&state, inbound.spend_principal());
+    // The served-response usage hook: empty when nothing is metered or
+    // recorded. Built after the `count_tokens` return above, which is neither.
+    let taps = crate::stream_metrics::UsageTaps {
+        spend: crate::stream_metrics::SpendTap::for_request(&state, inbound.spend_principal()),
+        history,
+    };
 
     // Kept in `forward` rather than moved into `chain`: the committed streaming
     // chain races its attempts and returns its own response, so it is a
@@ -553,7 +606,7 @@ async fn forward_admitted(
                 started_at,
                 router_stamp: owned_router_stamp,
                 observe_stream: true,
-                spend,
+                taps,
             },
         )
         .await;
@@ -574,16 +627,14 @@ async fn forward_admitted(
         response_bounds: crate::adapters::ResponseBounds::default(),
     };
     let success = chain::run_chain(chain).await?;
-    if let Some(tap) = &spend {
-        tap.set_target(&success.target);
-    }
+    taps.set_target(&success.target);
     Ok(observe_response(
         success.status,
         success.response,
         ServedBy {
             provider: success.target.provider,
             model: success.target.model,
-            spend,
+            taps,
         },
         attribution,
         started_at,
@@ -810,13 +861,13 @@ async fn dispatch(
     }
 }
 
-/// The upstream a response is attributed to, and the spend hook that bills it.
+/// The upstream a response is attributed to, and the usage hook that reads it.
 pub(super) struct ServedBy {
     pub(super) provider: String,
     pub(super) model: String,
-    /// Already pointed at the serving upstream; `None` leaves the response
-    /// unmetered here.
-    pub(super) spend: Option<crate::stream_metrics::SpendTap>,
+    /// Already pointed at the serving upstream; empty leaves the response
+    /// unmetered and unrecorded here.
+    pub(super) taps: crate::stream_metrics::UsageTaps,
 }
 
 async fn observe_response(
@@ -839,7 +890,7 @@ async fn observe_response(
         std::sync::Arc::new(std::sync::Mutex::new(served.model)),
         attribution,
         started_at,
-        served.spend,
+        served.taps,
     );
     (status, response)
 }
@@ -1252,11 +1303,28 @@ fn stamp_gateway_headers(
     }
 }
 
+/// The recorder of a turn whose tier starts at `first`. `None` for a Cursor
+/// upstream: its adapter reads no token counts from Cursor and fills in constants.
+fn history_tap(
+    config: &crate::config::Config,
+    recorder: routing::stage::store::HistoryRecorder,
+    prompt_bytes: usize,
+    first: &routing::Route,
+) -> Option<crate::stream_metrics::HistoryTap> {
+    let cursor = config
+        .provider(&first.provider)
+        .is_some_and(|provider| provider.kind == crate::config::ProviderKind::Cursor);
+    (!cursor).then(|| crate::stream_metrics::HistoryTap::new(recorder, prompt_bytes, first))
+}
+
 #[cfg(test)]
 mod tests;
 
 #[cfg(test)]
 mod gated_tests;
+
+#[cfg(test)]
+mod cache_history_tests;
 
 #[cfg(all(test, feature = "prefill-router"))]
 mod prefill_tests;

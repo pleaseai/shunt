@@ -19,10 +19,12 @@
 //! before, which keeps the pure lane free of an extra request and an extra
 //! credential.
 
+mod cache_check;
 pub(crate) mod signals;
 pub(crate) mod store;
 pub(crate) mod vocabulary;
 
+pub(crate) use cache_check::CacheCheck;
 pub(crate) use store::{StageBudget, StageRouterStore};
 
 use std::{cell::Cell, time::Instant};
@@ -31,7 +33,10 @@ use axum::http::HeaderMap;
 use serde_json::Value;
 use switchyard_libsy::{pick_tier, DecisionSource, PickOutcome, PickerMode, Tier, ToolSignals};
 
-use crate::config::{ClassifyTrigger, StageRouterConfig, StageRouterPicker};
+use crate::accounts::UpstreamSkips;
+use crate::adapters::anthropic::is_classifier_request;
+use crate::config::{ClassifyTrigger, Config, StageRouterConfig, StageRouterPicker};
+use crate::gateway::spend::pricing::PriceTable;
 use crate::routing::context::RouterContext;
 use crate::routing::outcome::RouterOutcome;
 
@@ -74,6 +79,10 @@ pub(crate) enum StageSource {
     NoSignal,
     /// A pin held the tier and this turn's estimate did not earn a move.
     Sticky,
+    /// The estimate earned a move, or a judge asked for one, and the
+    /// `cache_aware` check held the tier because the lost prompt cache would
+    /// cost too much.
+    CacheStay,
 }
 
 impl StageSource {
@@ -104,7 +113,9 @@ impl StageSource {
                 | DecisionSource::PoolHold
                 | DecisionSource::FallOpen,
             ) => false,
-            Self::NoSignal | Self::Sticky => false,
+            // `CacheStay` is a turn that stayed, whatever signal asked for the
+            // move it blocked.
+            Self::NoSignal | Self::Sticky | Self::CacheStay => false,
         }
     }
 
@@ -120,6 +131,7 @@ impl StageSource {
             Self::Scorer(source) => source.as_str(),
             Self::NoSignal => "no_signal",
             Self::Sticky => "sticky",
+            Self::CacheStay => "cache_stay",
         }
     }
 }
@@ -151,6 +163,12 @@ pub(crate) struct StageContext<'a> {
     /// The parsed request body. `messages` is read out of it for scoring; a
     /// request without that field simply yields no signals.
     pub request: &'a Value,
+    /// Size of the inbound body as received, the measure a usage history keeps.
+    pub prompt_bytes: usize,
+    /// The prices spend tracking bills with, for a `cache_aware` router.
+    pub prices: &'a PriceTable,
+    /// The refusal skip windows dispatch reads, for a `cache_aware` router.
+    pub skips: &'a UpstreamSkips,
     /// The inbound headers, read for the `x-claude-code-*` hints
     /// ([`RouterContext`]) only once the requested id turns out to carry a
     /// router — so non-router traffic pays no header lookup at all. A caller
@@ -258,6 +276,7 @@ pub(crate) enum ConsultKind {
 /// the right answer for those surfaces: the tier the picker falls back to when
 /// no signal decides.
 pub(crate) fn select(
+    config: &Config,
     router: &StageRouterConfig,
     model: &str,
     context: Option<&StageContext<'_>>,
@@ -276,10 +295,26 @@ pub(crate) fn select(
         // the store copies the pin out and releases its lock before calling
         // this, so a long transcript is never scored under the mutex.
         |compacted| decide(router, messages, compacted),
+        router.cache_aware.then_some(CacheCheck {
+            config,
+            router,
+            prices: context.prices,
+            request: context.request,
+            skips: context.skips,
+            model,
+            prompt_bytes: context.prompt_bytes,
+        }),
         context.read_only,
         context.now,
     );
-    let (decision, pin) = (applied.decision, applied.pin);
+    let (decision, mut pin) = (applied.decision, applied.pin);
+    // An auto-mode classifier request carries its parent's session id but is no
+    // turn of the conversation, so its reply stays out of the usage history.
+    if router.cache_aware && is_classifier_request(context.request) {
+        if let Some(pin) = pin.as_mut() {
+            pin.mark_side_request();
+        }
+    }
     // Parked, not written: see [`StageContext::pending`]. Validation forbids a
     // router whose target is itself a router, so one request reaches this line
     // at most once and no earlier pin can be dropped here.

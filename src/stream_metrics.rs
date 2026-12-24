@@ -6,7 +6,8 @@
 //! their boundary while forwarding continues unchanged. Token accounting is
 //! intentionally streaming-only in this first version; spend metering
 //! ([`spend_tap`]) also reads a served non-streamed body, through a bounded
-//! tee that forwards it unchanged.
+//! tee that forwards it unchanged. The usage history of a `cache_aware` stage
+//! router reads through the same hook.
 
 mod spend_tap;
 
@@ -23,7 +24,7 @@ use axum::{
 use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 
-pub(crate) use spend_tap::SpendTap;
+pub(crate) use spend_tap::{HistoryTap, SpendTap, UsageTaps};
 
 use crate::client_attribution::ClientAttribution;
 
@@ -226,8 +227,8 @@ struct ObserverState {
     /// frame, recorded alongside the `shunt.ttft` histogram.
     ttft_ms: Option<u64>,
     tokens: TokenUsage,
-    /// The served-response spend hook, billed once in `finish`. `None` for a
-    /// response nothing meters here.
+    /// The served-response usage hook, settled once in `finish`. `None` for a
+    /// response nothing meters or records here.
     spend: Option<spend_tap::StreamSpend>,
     finished: bool,
 }
@@ -763,16 +764,15 @@ pub fn observe_response_with_slot(
         model,
         attribution,
         started_at,
-        None,
+        UsageTaps::default(),
     )
 }
 
-/// [`observe_response_with_slot`] plus the served-response spend hook. With a
-/// tap, an SSE body is billed from the frames the observer reads, and any
-/// other body passes through a bounded tee that bills its `usage` at the end;
-/// either way the bytes the client receives are untouched. `spend: None` is
-/// how a caller that meters the turn itself (a gated capture) switches the
-/// hook off.
+/// [`observe_response_with_slot`] plus the served-response usage hook. With a
+/// tap, an SSE body is read from the frames the observer splits, and any other
+/// body passes through a bounded tee that reads its `usage` at the end; either
+/// way the bytes the client receives are untouched. Empty `taps` are how a
+/// caller that meters the turn itself (a gated capture) switches the hook off.
 pub(crate) fn observe_served(
     response: Response<Body>,
     protocol: Protocol,
@@ -780,17 +780,18 @@ pub(crate) fn observe_served(
     model: std::sync::Arc<std::sync::Mutex<String>>,
     attribution: ClientAttribution,
     started_at: Instant,
-    spend: Option<SpendTap>,
+    taps: impl Into<UsageTaps>,
 ) -> Response<Body> {
+    let taps = taps.into();
     if !is_sse(&response) {
-        let Some(tap) = spend else {
+        if taps.is_empty() {
             return response;
-        };
+        }
         let status = response.status();
         let truncated = response.extensions().get::<UpstreamTruncated>().is_some();
         let (parts, body) = response.into_parts();
         let body = Body::new(
-            spend_tap::JsonSpendBody::new(body, tap, status)
+            spend_tap::JsonSpendBody::new(body, taps, status)
                 .protocol(protocol)
                 .truncated(truncated),
         );
@@ -813,7 +814,7 @@ pub(crate) fn observe_served(
         started_at,
         span,
     );
-    state.spend = spend.map(|tap| spend_tap::StreamSpend::for_protocol(tap, protocol));
+    state.spend = (!taps.is_empty()).then(|| spend_tap::StreamSpend::for_protocol(taps, protocol));
     let observed = ObservedStream {
         upstream: body.into_data_stream().boxed(),
         state,

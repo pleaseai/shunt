@@ -19,6 +19,8 @@ fn router(picker: StageRouterPicker) -> StageRouterConfig {
         recent_turn_window: 3,
         min_dwell_turns: 3,
         deescalate_threshold: None,
+        cache_aware: false,
+        max_cache_penalty: None,
         session_ttl_seconds: 3600,
         capable_hold_turns: 0,
         tool_semantics: Default::default(),
@@ -270,6 +272,9 @@ mod consult {
         let context = StageContext {
             store,
             request,
+            prompt_bytes: 0,
+            prices: crate::gateway::spend::pricing::list_prices_for_tests(),
+            skips: crate::accounts::no_skips_for_tests(),
             headers: &headers(),
             read_only,
             now: Instant::now(),
@@ -279,7 +284,7 @@ mod consult {
             drive_prefill: Cell::new(false),
             probe: Cell::new(None),
         };
-        let decision = select(router, "claude-auto", Some(&context));
+        let decision = select(&Config::default(), router, "claude-auto", Some(&context));
         if let Some(pin) = context.pending.take() {
             store.commit(pin, context.now);
         }

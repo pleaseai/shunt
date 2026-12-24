@@ -158,6 +158,11 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # neutral `Request`/`Metadata`/`Message` types `switchyard_libsy::drive` takes
 # (libsy re-exports none of them), but the routing boundary above needs them in
 # every build, so gating them behind that feature would break the default one.
+#
+# `switchyard-costs` predicts the next call's tokens for a `cache_aware` stage
+# router (`src/routing/stage/cache_check.rs`). libsy already pulls it in; its own
+# check is private.
+switchyard-costs = "=0.5.0"
 switchyard-libsy = "=0.5.0"
 switchyard-protocol = "=0.5.0"
 switchyard-translation = "=0.5.0"

@@ -366,6 +366,22 @@ its own cargo feature, §6 below. `[models.subagents]` is PR 3, §4 below.
 A request to an id whose `[[models]]` entry carries no `router` table routes
 exactly as it did before, and pays the same one `Option` check it paid before.
 
+### Later addition: `cache_aware` (issue #941)
+
+`type = "stage_router"` accepts two more keys. `composite` and `auto` refuse both at
+load, as unknown keys.
+
+| Key | Default | Rule |
+| :-- | :-- | :-- |
+| `cache_aware` | `false` | Keep a session on its tier when a move costs too much in lost prompt cache |
+| `max_cache_penalty` | `2.5` | Finite and at least `1`; refused without `cache_aware = true` |
+
+A blocked move, by the scorer or by a judge verdict, reports route source
+`cache_stay` in `x-gateway-route-source`, `shunt.router.decisions`, and
+`shunt.stage_router.decisions`. A blocked verdict still counts as `decided` in
+`shunt.router.judge_calls`. The rule, the history, the sample counts, and the limits
+are in `stage-router.md` §4.3.
+
 ## 4. The `[models.subagents]` passthrough overlay (PR 3)
 
 ### What it is
@@ -594,7 +610,7 @@ jobs.
 | `shunt.requests` / `shunt.latency` | Gain a `caller` attribute, `client` or `router` |
 | One new counter | `shunt.router.judge_calls{model, algorithm, outcome}`, with the closed outcome set `decided`, `timeout`, `oversized`, `upstream_error`, `invalid_reply`, `translation_failed`, `budget_exhausted`; the driven lane adds `retained` and `input_rejected` (§7). A reply the upstream cut short is `upstream_error`, never `invalid_reply`: a body stream that broke mid-read, and a Responses reply the adapter marked `UpstreamTruncated` because the upstream ended before `response.completed` — whose synthesized message would otherwise parse and be read as a verdict (issue #635) |
 | `GET /routes` | Each `routers[]` entry gains `judges`, omitted when empty — the ids consulted but never served |
-| `x-gateway-route-source` | Gains `llm-classifier` for a judged turn. The scorer's `ambiguous` still cannot reach a response |
+| `x-gateway-route-source` | Gains `llm-classifier` for a judged turn (`cache_stay` when `cache_aware` blocks its move, §3). The scorer's `ambiguous` still cannot reach a response |
 | One new benchmark arm | `dependency_envelope_driven`, the envelope walk for a stage router carrying a classifier |
 
 The `gated_*` keys are accepted, validated, and enforced by the retained-turn

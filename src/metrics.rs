@@ -960,8 +960,11 @@ pub fn record_failover(provider: &str, state: &'static str) {
 /// carries that id out of routing for exactly this reason.
 ///
 /// `tier` and `source` are closed sets (`StageTier::as_label`,
-/// `StageSource::as_label`), so the label space is the number of routers times
-/// ten, whatever the session count.
+/// `StageSource::as_label`), so the session count never adds a series. A
+/// `type = "stage_router"` router reports at most twelve `(tier, source)` pairs:
+/// it reaches eight of the sources, and four of those name one tier only
+/// (`override` and `capable_hold` the capable one, `no_signal` and `fall_open`
+/// the picker's default).
 ///
 /// Called only for an admitted request. A turn rejected by inbound auth or the
 /// managed-model policy is routed but never served, and counting it would

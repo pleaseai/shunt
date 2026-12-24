@@ -24,9 +24,13 @@ Only **structured protocol metadata** from the request body:
 - `tool_result.is_error` — whether the result came back as a failure
 
 Both are load-bearing fields of the Anthropic Messages wire format. The router
-never reads the system prompt, the user's text, or a tool's arguments, so it does
-not inherit the failure mode of proxies that fingerprint prompt shape and break
-on the next Claude Code release.
+scores a turn without reading the system prompt, the user's text, or a tool's
+arguments, so it does not inherit the failure mode of proxies that fingerprint
+prompt shape and break on the next Claude Code release.
+
+There is one exception, outside the scoring. With `cache_aware` on, the router
+checks how the system prompt opens to recognize an auto-mode classifier request,
+which is no turn of the conversation and stays out of the usage history.
 
 A `tool_result` block does **not** carry the tool's name. The only link is
 `tool_use_id` → `tool_use.id`, and that join is the single point the whole
@@ -205,6 +209,10 @@ more of the reads, plans, writes, and edits are writes or edits. Tools the
 built-in vocabulary leaves uncategorised, such as `Bash`, are not counted unless
 `tool_semantics` lists them under `observe`, `mutate`, or `plan`.
 
+An optional check can also block a move, in either direction, when it would cost too
+much in lost prompt cache. See
+[Checking the cache cost of a move](#checking-the-cache-cost-of-a-move).
+
 A fall-open, an ambiguous turn, or a turn with no tool activity is the picker's
 default, not evidence, and cannot move a tier in either direction.
 
@@ -272,10 +280,11 @@ turns count as delegated in place of the agent-id rule above.
   flag on such a request counts for that turn alone.
 - A `count_tokens` probe records nothing — Claude Code sends those with a
   history one turn behind, so a committing probe would let stale history drive
-  the pin. Once a session is pinned, the probe and the turn that follows read the
-  same pin and so reach the same tier; on an *unpinned* session the probe is
-  scored from its own history and can land on a different tier than the turn
-  after it.
+  the pin. Once a session is pinned, the probe and the turn that follows start from
+  the same pin, but they can still reach different tiers: the probe reads that older
+  history, consults no judge, and with `cache_aware` on may miss the usage of the
+  previous reply. On an *unpinned* session the probe is scored from its own history
+  and can land on a different tier than the turn after it.
 - Pins survive a config reload, but a pin remembers a fingerprint of the router
   table it was made under: edit one router and only its own pins are dropped.
   That fingerprint destructures the config struct rather than dotting into it, so
@@ -306,9 +315,11 @@ Two response headers report the decision, so you do not have to infer it:
 | Header | Value |
 | :-- | :-- |
 | `x-gateway-routed-model` | The target the router chose (`claude-opus-4-8`) |
-| `x-gateway-route-source` | Why (`override`, `dimensions`, `sticky`, `no_signal`, `fall_open`, `capable_hold`, `llm-classifier`) |
+| `x-gateway-route-source` | Why (`override`, `dimensions`, `sticky`, `no_signal`, `fall_open`, `capable_hold`, `cache_stay`, `llm-classifier`) |
 
-Six of those seven are signal labels. `llm-classifier` appears only on an entry
+Six of those eight are signal labels. `cache_stay` appears only with
+[`cache_aware`](#checking-the-cache-cost-of-a-move) on, when a move was blocked.
+`llm-classifier` appears only on an entry
 that configures [the judge fallback](#the-judge-fallback) below, on a turn the
 judge decided; without one, an inconclusive turn still reports `fall_open` and
 runs no judge. The scorer defines one more label, `ambiguous`, which cannot
@@ -355,6 +366,8 @@ efficient_target = "claude-sonnet-4-6"
 # deescalate_threshold = 0.75
 # session_ttl_seconds = 3600
 # capable_hold_turns = 0
+# cache_aware = false
+# max_cache_penalty = 2.5             # only with cache_aware = true
 ```
 
 Both targets are ordinary public model ids, so each resolves through the normal
@@ -422,11 +435,129 @@ the three `gated_*` keys, which bound only the held turns of an `escalation` or
 Crossing a bound cancels the upstream call.
 
 A judged turn reports `x-gateway-route-source: llm-classifier` and pins the
-session like any other decision. Every failure — a timeout, an oversized or
+session like any other decision, unless the
+[cache cost check](#checking-the-cache-cost-of-a-move) blocks its move. Every failure — a timeout, an oversized or
 unparseable reply, an upstream error, an exhausted budget — resolves as
 `fall_open`, so a judge that is down costs latency, never availability. Each
 call is counted by `shunt.router.judge_calls` with the outcome that resolved
 it.
+
+## Checking the cache cost of a move
+
+Each provider caches the prompt per model. After a move, the destination model
+reads most of a long conversation again at full price. In a long session, one
+unnecessary move can cost more than it saves. `cache_aware` turns on a check for
+that. It is off by default.
+
+```toml
+[models.router]
+type = "stage_router"
+capable_target = "claude-opus-4-8"
+efficient_target = "claude-sonnet-4-6"
+cache_aware = true         # default: false
+max_cache_penalty = 2.5    # the default; a finite number, at least 1
+```
+
+Before a move, shunt estimates what the next call would cost on each model, from
+the session's own earlier calls. It blocks the move only when both of these are
+true:
+
+- The move costs more than staying.
+- The move costs more than `max_cache_penalty` times what the destination would
+  charge if no cache were lost.
+
+A move exactly at the limit goes through. For example, take a 100,000-token prompt
+that is 95% cached on `claude-opus-4-8`, with the rest written to the cache, and a
+1,000-token reply. At list prices the next call costs about $0.10 there. On `claude-sonnet-4-6` it costs about $0.39 if
+the whole prompt has to be written to the cache again, and about $0.06 if no cache
+were lost. The limit is then about $0.16, so the move is blocked.
+
+The check works in both directions. It covers a move the scorer asks for and a move
+[the judge](#the-judge-fallback) asks for.
+
+### When the check does not apply
+
+These turns are never checked:
+
+- A move that a hard signal forces: a critical error, a repeated failure, or a
+  compacted conversation.
+- A request without a session id.
+- The first turn of a session, which has no tier to stay on.
+
+A move also goes through when shunt cannot estimate its cost:
+
+- Either model has fewer than three recorded calls in this session.
+- The current model has fewer than two recorded stays, or the destination has fewer
+  than two recorded returns. A stay is a call that follows another call on the same
+  model. A return is a call that comes back to a model the session used before. Only
+  calls that report a cache-read count are counted.
+- Either model has no price.
+- The newest recorded call came from the other tier.
+- The first upstream of either tier is being skipped after it refused the account,
+  and the request would go to another upstream in that tier's chain.
+
+The first moves of a session are therefore never blocked. The first visit to a model
+and the first two returns to it always go through.
+
+### What a blocked move does
+
+The session stays on its current tier, and the turn reports the route source
+`cache_stay`. You see it in the `x-gateway-route-source` header and in the
+`shunt.router.decisions` and `shunt.stage_router.decisions` metrics. It means that a
+move by the scorer or by the judge was blocked. A blocked move starts no capable
+hold, adds no handoff note, and counts no flip. shunt logs each one at `info` with
+the estimated costs.
+
+A verdict that is blocked still costs a judge call. It is recorded in
+`shunt.router.judge_calls` as `decided` and counts toward `max_judge_calls`. The
+session stays on the picker's default tier, so the next undecided turn that may ask
+the judge asks again, until the budget is spent.
+
+### Prices
+
+The check uses the prices of
+[spend tracking](/reference/configuration/#serverspendpricing-optional), your
+overrides included, whether or not spend tracking is on. It looks up the first
+upstream of each tier.
+
+- **Some models need an override.** The built-in prices cover Claude models only. Any
+  other model, GPT included, has no price until you add an override for it, and a
+  move to or from it is not checked. Overrides live under `[server.spend]`. Adding
+  that section turns on spend tracking and spend-limit enforcement, and it requires
+  `[server.admin]`.
+- **On subscription accounts the result is an approximation.** You do not pay list
+  prices there. They only stand in for quota use.
+- **One-hour cache writes are priced as ordinary cache writes.** Spend tracking does
+  the same.
+
+### Limits of the estimate
+
+- **It looks at the next call only.** A session can stay on the capable model although
+  several calls on the efficient one would have repaid the move. A blocked move also
+  adds no new usage for the destination, so later estimates for it rest on the same
+  old calls.
+- **It assumes the current model's cache is still warm.** After a long pause the
+  provider may have dropped it. Staying then looks cheaper than it is.
+- **A missing cache count can look like zero.** For providers reached through the
+  Responses translation, and for `kind = "antigravity_cli"`, shunt reports zero cache
+  reads when the upstream sends no count. On the current tier the check then blocks
+  too little. On the destination it can block too much.
+- **It never blocks a move to or from a Gemini, Antigravity, or Cursor tier.** For
+  `kind = "gemini"` and `kind = "antigravity"`, shunt reports no cache-read count. For
+  Cursor it reads no token counts at all, so it records no call. This applies when the
+  tier's first upstream is of one of these kinds.
+- **The history is short and temporary.** shunt keeps at most 64 calls per session
+  and agent, as tiers, sizes, and token counts, never text. The history goes when the
+  session's pin goes, and it does not survive a restart. Only complete replies from
+  the tier's own first upstream are recorded, so a failover reply is not. An
+  auto-mode classifier request is not recorded either and does not pause the check, but
+  it still counts toward `min_dwell_turns`.
+- **A turn that was not recorded pauses the check.** After one, the check lets a move
+  through until a reply is recorded again.
+- **A new first upstream starts over.** When a tier's first upstream changes in a
+  config reload, the calls before the change no longer count.
+
+Without `cache_aware`, shunt records nothing and routes as before.
 
 ## Limits
 

@@ -671,6 +671,11 @@ efficient_target = "claude-sonnet-4-6"
 | `deescalate_threshold` | `0.75` | *降低*档位所需的置信度。默认值高于 `confidence_threshold` 的默认值，使下降方向更难触发；但两者各自独立做范围校验，因此低于 `confidence_threshold` 的值也会被接受，并在加载时发出警告 |
 | `session_ttl_seconds` | `3600` | 空闲会话的固定档位可存续多久 |
 | `capable_hold_turns` | `0` | 由信号触发升档后，强力档位继续保持的轮数。这些轮次的路由来源报告为 `capable_hold`；保持不算证据，因此无法把已固定的档位往任何方向推动。默认值 `0` 让固定行为与以前完全一致；上游自己的默认值是 `2` |
+| `cache_aware` | `false` | 当切换因丢失提示缓存而代价过高时，让会话留在当前档位。这样的轮次报告路由来源 `cache_stay`。见[检查切换的缓存成本](/zh-cn/guides/stage-router/#检查切换的缓存成本) |
+| `max_cache_penalty` | `2.5` | 该检查的上限。当切换比留下更贵，并且超过目标模型在不丢缓存时应收金额的这个倍数时，切换会被阻止。必须是不小于 `1` 的有限数；未设置 `cache_aware = true` 就设置它属于启动错误 |
+
+`cache_aware` 和 `max_cache_penalty` 只在 `type = "stage_router"` 上接受。在 `composite` 或 `auto`
+条目上写其中任何一个都属于启动错误。
 
 #### `[models.router.tool_semantics]`(可选)
 
@@ -740,7 +745,7 @@ base_threshold = 0.5
 
 裁判目标和档位目标一样受一跳规则约束,并且不能解析到 **passthrough** 路由 —— 裁判调用会
 剥离调用方的凭证,所以这样的目标属于启动错误。`auth = "none"` 可以接受。由裁判判定的轮次
-报告路由来源 `llm-classifier`;裁判失败不论何种形式都按 `fall_open` 处理。裁判的凭证、准入
+报告路由来源 `llm-classifier`(如果 `cache_aware` 阻止了这次切换,则为 `cache_stay`);裁判失败不论何种形式都按 `fall_open` 处理。裁判的凭证、准入
 与失败如何运作,见[阶段路由器指南](/zh-cn/guides/stage-router/#裁判回退)。
 
 #### 每次调用的上限

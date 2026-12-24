@@ -181,6 +181,8 @@ pub(crate) fn driven_config_with(
                 recent_turn_window: 3,
                 min_dwell_turns: 2,
                 deescalate_threshold: None,
+                cache_aware: false,
+                max_cache_penalty: None,
                 session_ttl_seconds: 3600,
                 capable_hold_turns: 0,
                 tool_semantics: Default::default(),

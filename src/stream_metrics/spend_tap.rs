@@ -32,6 +32,9 @@
 //! Only a `2xx` response is billed; an error the upstream answered with costs
 //! nothing. A response metered elsewhere — the gated capture, for one — is
 //! served with no tap at all, which is how a caller switches this hook off.
+//!
+//! The same two readers also feed the usage history of a `cache_aware` stage
+//! router ([`history`]), with or without billing.
 
 use std::{
     panic::AssertUnwindSafe,
@@ -54,10 +57,12 @@ use crate::{
     proxy::spend_gate::ServedTarget,
 };
 
+mod history;
 mod json;
 mod oversized;
 mod responses;
 
+pub(crate) use history::{HistoryTap, UsageTaps};
 use json::json_usage;
 pub(in crate::stream_metrics) use json::JsonSpendBody;
 pub(in crate::stream_metrics) use oversized::OversizedTail;
@@ -342,7 +347,7 @@ fn floor_tokens(units: u64) -> u64 {
 /// oversized one to [`StreamSpend::observe_oversized`], which recovers the
 /// usage from that bounded window or leaves the turn at the floor.
 pub(super) struct StreamSpend {
-    tap: SpendTap,
+    taps: UsageTaps,
     protocol: Protocol,
     usage: RequestUsage,
     /// Whether a `message_delta` (or a Responses terminal) reported
@@ -350,26 +355,32 @@ pub(super) struct StreamSpend {
     /// final count, which the floor never overrides unless the stream was
     /// marked truncated.
     output_reported: bool,
-    /// Whether a Responses usage block reported `input_tokens`. Without one a
-    /// Responses turn bills the request's estimated input.
+    /// Whether a usage block reported `input_tokens`. Without one a Responses
+    /// turn bills the request's estimated input.
     input_reported: bool,
+    /// Whether an Anthropic usage block reported `cache_read_input_tokens`.
+    cache_read_reported: bool,
+    /// Whether the stream reached its Anthropic `message_stop`.
+    stopped: bool,
     truncated: bool,
     delivered_chars: u64,
 }
 
 impl StreamSpend {
     /// The Anthropic Messages accounting.
-    pub(super) fn new(tap: SpendTap) -> Self {
-        Self::for_protocol(tap, Protocol::Anthropic)
+    pub(super) fn new(taps: impl Into<UsageTaps>) -> Self {
+        Self::for_protocol(taps, Protocol::Anthropic)
     }
 
-    pub(super) fn for_protocol(tap: SpendTap, protocol: Protocol) -> Self {
+    pub(super) fn for_protocol(taps: impl Into<UsageTaps>, protocol: Protocol) -> Self {
         Self {
-            tap,
+            taps: taps.into(),
             protocol,
             usage: RequestUsage::default(),
             output_reported: false,
             input_reported: false,
+            cache_read_reported: false,
+            stopped: false,
             truncated: false,
             delivered_chars: 0,
         }
@@ -413,17 +424,24 @@ impl StreamSpend {
                     message: UsageHolder { usage: Some(usage) },
                 }) = serde_json::from_slice(data)
                 {
-                    usage.apply_to(&mut self.usage);
+                    self.apply_usage(&usage);
                 }
             }
             Some(b"message_delta") => {
                 if let Ok(UsageHolder { usage: Some(usage) }) = serde_json::from_slice(data) {
                     self.output_reported |= usage.output_tokens.is_some();
-                    usage.apply_to(&mut self.usage);
+                    self.apply_usage(&usage);
                 }
             }
+            Some(b"message_stop") => self.stopped = true,
             _ => {}
         }
+    }
+
+    fn apply_usage(&mut self, usage: &UsageFields) {
+        self.input_reported |= usage.input_tokens.is_some();
+        self.cache_read_reported |= usage.cache_read_input_tokens.is_some();
+        usage.apply_to(&mut self.usage);
     }
 
     fn apply_responses_usage(&mut self, usage: &responses::UsageFields) {
@@ -465,8 +483,9 @@ impl StreamSpend {
         usage
     }
 
-    /// Bills the stream once, however it ended. `status` is the status the
-    /// response opened with; a non-`2xx` stream is not billed.
+    /// Bills the stream once, however it ended, and records it in the session's
+    /// usage history when its own final usage arrived. `status` is the status
+    /// the response opened with; a non-`2xx` stream does neither.
     ///
     /// A Responses turn whose usage never reported its input bills the
     /// request's estimated input (see `SpendTap::record_estimating_input`).
@@ -474,9 +493,14 @@ impl StreamSpend {
         if !status.is_success() {
             return;
         }
+        if let (Some(history), Some(usage)) = (&self.taps.history, self.reported_usage()) {
+            history.record(&usage);
+        }
         let usage = self.billable();
         let estimate = matches!(self.protocol, Protocol::Responses) && !self.input_reported;
-        self.tap.record_estimating_input(usage, estimate);
+        if let Some(spend) = self.taps.spend {
+            spend.record_estimating_input(usage, estimate);
+        }
     }
 }
 
