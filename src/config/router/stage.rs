@@ -84,13 +84,21 @@ pub struct StageRouterConfig {
     pub deescalate_threshold: Option<f64>,
     /// Turns on the prompt-cache cost check for moves between the tiers. Off by
     /// default.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(
+        default,
+        deserialize_with = "super::judge_keys::cache_aware",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     pub cache_aware: bool,
     /// The highest cache penalty the check accepts for a move: at least `1.0`,
     /// and set only with `cache_aware`. Defaults to
     /// [`DEFAULT_MAX_CACHE_PENALTY`]; read it through
     /// [`StageRouterConfig::max_cache_penalty`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "super::judge_keys::max_cache_penalty",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub max_cache_penalty: Option<f64>,
     /// How long a session's pinned tier survives without traffic.
     #[serde(default = "default_session_ttl_seconds")]

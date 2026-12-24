@@ -1,4 +1,4 @@
-//! Deserializers for the judge options that name their key in the error.
+//! Deserializers for the router options that name their key in the error.
 //!
 //! The router tables are internally tagged enums, and serde drops the field key
 //! when it replays one from its buffer: a bad value would otherwise be reported
@@ -84,12 +84,26 @@ where
     named("choices", deserializer)
 }
 
-fn named<'de, T, D>(key: &str, deserializer: D) -> Result<Option<T>, D::Error>
+pub(crate) fn cache_aware<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    named("cache_aware", deserializer)
+}
+
+pub(crate) fn max_cache_penalty<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    named("max_cache_penalty", deserializer)
+}
+
+fn named<'de, T, D>(key: &str, deserializer: D) -> Result<T, D::Error>
 where
     T: Deserialize<'de>,
     D: Deserializer<'de>,
 {
-    Option::deserialize(deserializer)
+    T::deserialize(deserializer)
         .map_err(|error| D::Error::custom(format_args!("invalid `{key}`: {error}")))
 }
 

@@ -147,6 +147,23 @@ fn either_key_on_an_auto_or_composite_router_is_refused_by_name() {
 }
 
 #[test]
+fn a_value_of_the_wrong_type_is_refused_by_name() {
+    for (key, lines) in [
+        ("cache_aware", "cache_aware = \"yes\""),
+        (
+            "max_cache_penalty",
+            "cache_aware = true\nmax_cache_penalty = \"two\"",
+        ),
+    ] {
+        let message = refusal(&format!("{STAGE}{lines}\n"));
+        assert!(
+            message.contains(&format!("invalid `{key}`")),
+            "{key}: {message}"
+        );
+    }
+}
+
+#[test]
 fn absent_keys_are_not_written_back() {
     let plain = toml::to_string(&stage_table(STAGE)).expect("serialize");
     assert!(!plain.contains("cache_aware"), "{plain}");
