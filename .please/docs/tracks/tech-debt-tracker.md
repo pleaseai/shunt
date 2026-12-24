@@ -46,10 +46,10 @@
 | TD-044 | classifier-judge-options-20261223 | The doc comment on `RouteSource::DrivenFailOpen` (`src/routing/outcome.rs`) does not mention a turn over `judge_max_images` (#952) | Low | 2026-12-23 |
 | TD-045 | decision-model-judge-20261223 | A decision model name that matches a `[[route_prefixes]]` prefix or a `[[server.codex_endpoint.routes]]` model is not rejected at load (#955) | Low | 2026-12-24 |
 | TD-046 | decision-model-judge-20261223 | `src/config/router/classifier.rs` (543 lines) and `src/routing/driven/build.rs` (540) exceed the 500-line guideline (#956) | Low | 2026-12-24 |
-| TD-047 | cache-aware-stage-20261224 | `src/routing/stage/store.rs` (639 lines) and `src/stream_metrics/spend_tap.rs` (510) exceed the 500-line guideline | Low | 2026-12-24 |
-| TD-048 | cache-aware-stage-20261224 | Comments in `src/proxy/failover.rs`, `src/routing/stage.rs`, and `src/routing/stage/store.rs` say a `count_tokens` probe reaches the same tier as the real turn; it can differ when the turn sees a newer record or asks a judge | Low | 2026-12-24 |
-| TD-049 | cache-aware-stage-20261224 | With hint headers on, `auxiliary` requests of a session can enter the usage history of a `cache_aware` router; only the auto-mode classifier request is kept out | Low | 2026-12-24 |
-| TD-050 | cache-aware-stage-20261224 | The stage router example in `shunt.toml.example` uses the removed `[models.stage_router]` table, so uncommenting it fails to load; already on `main` | Low | 2026-12-24 |
+| TD-047 | cache-aware-stage-20261224 | `src/routing/stage/store.rs` (639 lines) and `src/stream_metrics/spend_tap.rs` (510) exceed the 500-line guideline (#960) | Low | 2026-12-24 |
+| TD-048 | cache-aware-stage-20261224 | Comments in `src/proxy/failover.rs`, `src/routing/stage.rs`, and `src/routing/stage/store.rs` say a `count_tokens` probe reaches the same tier as the real turn; it can differ when the turn sees a newer record or asks a judge (#961) | Low | 2026-12-24 |
+| TD-049 | cache-aware-stage-20261224 | With hint headers on, `auxiliary` requests of a session can enter the usage history of a `cache_aware` router; only the auto-mode classifier request is kept out (#962) | Low | 2026-12-24 |
+| TD-050 | cache-aware-stage-20261224 | The stage router example in `shunt.toml.example` uses the removed `[models.stage_router]` table, so uncommenting it fails to load; already on `main` (#963) | Low | 2026-12-24 |
 
 ## Resolved
 
