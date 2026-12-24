@@ -96,7 +96,7 @@ impl RequestStats {
     /// attempt has received headers.
     pub(crate) fn mean_latency_ms(&self) -> Option<f64> {
         (self.latency_samples > 0)
-            .then(|| self.latency_total.as_secs_f64() * 1000.0 / self.latency_samples as f64)
+            .then_some(self.latency_total.as_secs_f64() * 1000.0 / self.latency_samples as f64)
     }
 }
 
