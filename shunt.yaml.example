@@ -48,14 +48,15 @@ route_prefixes:
 #   headers:
 #     authorization: "Bearer <token>"
 
-# Content-aware tier selection (opt-in). Under YAML the stage_router table is a
-# nested mapping on the models entry rather than a [models.stage_router] section.
+# Content-aware tier selection (opt-in). Under YAML the router table is a
+# nested mapping on the models entry rather than a [models.router] section.
 # Absent this key, routing stays purely by model id. See shunt.toml.example for
 # every key and its default.
 # models:
 #   - id: claude-auto
 #     display_name: Auto (stage router)
-#     stage_router:
+#     router:
+#       type: stage_router
 #       capable_target: claude-opus-4-8
 #       efficient_target: claude-sonnet-4-6
 #       picker: efficient_first
