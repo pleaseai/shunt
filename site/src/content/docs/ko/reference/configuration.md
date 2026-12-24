@@ -54,7 +54,7 @@ description: 모든 shunt.toml 키 — server, providers, routes, models.
 
 `tokens_env` 자신의 값도 다른 설정 파일 문자열과 마찬가지로 `${VAR}` / `${file:...}`로 쓸 수 있습니다([Secret 참조](#secret-참조) 참고) — shunt가 토큰을 읽어오는 환경 변수 이름을 가리키는 역할은 그대로입니다.
 
-인바운드 인증이 구성되지 않은 경우(이 테이블도 `[server.gateway]` 로그인도 없는 경우), 자격 증명을 주입하는 라우트는 교차 출처 요청을 `403 permission_error`로 거부합니다. `Sec-Fetch-Site`가 있으면 이를 우선 신뢰하며 `same-origin`과 `none`만 허용합니다. 따라서 `Host`를 다시 쓰는 리버스 프록시 뒤에서도 교차 출처 보호를 약화하지 않고 동일 출처 브라우저 요청을 허용합니다. `Sec-Fetch-Site`가 없으면 `Origin`과 `Host`를 비교하므로, 이런 프록시는 `Sec-Fetch-Site`를 보존해야 합니다. 인바운드 Codex 라우트는 이 테이블이 없을 때 같은 요청을 OpenAI 형식의 `403 forbidden`으로 거부합니다. `Origin`을 보내지 않는 비브라우저 클라이언트는 영향을 받지 않습니다. 인바운드 인증이 구성되어 있으면 이 검사를 적용하지 않습니다. 다른 출처에서 shunt를 호출하는 브라우저 앱에는 `[server.auth]`가 필요합니다. 설정과 관계없이 shunt는 요청을 업스트림으로 전달하기 전에 `Origin`, `Referer`, `Sec-Fetch-*`를 제거합니다.
+인바운드 인증이 구성되지 않은 경우(이 테이블도 `[server.gateway]` 로그인도 없는 경우), 자격 증명을 주입하는 라우트는 교차 출처 요청을 `403 permission_error`로 거부합니다. `Sec-Fetch-Site`가 있으면 이를 우선 신뢰하며 `same-origin`과 `none`만 허용합니다. 따라서 `Host`를 다시 쓰는 리버스 프록시 뒤에서도 교차 출처 보호를 약화하지 않고 동일 출처 브라우저 요청을 허용합니다. `Sec-Fetch-Site`가 없으면 `Origin`과 `Host`를 비교하므로, 이런 프록시는 `Sec-Fetch-Site`를 보존해야 합니다. 브라우저는 HTTPS 또는 루프백 주소로 보내는 요청에만 이 헤더를 붙이므로, 다른 호스트에서 일반 `http://`로 연 페이지에는 항상 이 비교가 쓰입니다. 이런 구성에서 프록시가 `Host`를 다시 쓰면 페이지의 요청이 `403`으로 거부되므로, 원래 `Host`를 전달하도록 프록시를 설정하세요. 인바운드 Codex 라우트는 이 테이블이 없을 때 같은 요청을 OpenAI 형식의 `403 forbidden`으로 거부합니다. `Origin`을 보내지 않는 비브라우저 클라이언트는 영향을 받지 않습니다. 인바운드 인증이 구성되어 있으면 이 검사를 적용하지 않습니다. 다른 출처에서 shunt를 호출하는 브라우저 앱에는 `[server.auth]`가 필요합니다. 설정과 관계없이 shunt는 요청을 업스트림으로 전달하기 전에 `Origin`, `Referer`, `Sec-Fetch-*`를 제거합니다.
 
 ### `[[server.auth.jwt]]` (선택)
 
