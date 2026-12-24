@@ -617,12 +617,17 @@ async fn without_auth_config_mapped_route_stays_open() {
 /// A browser POST that a page on another site can send without a preflight:
 /// `text/plain`, with the `Origin` and fetch metadata the browser attaches.
 async fn post_messages_from_page(gateway: &TestGateway, origin: &str) -> reqwest::Response {
+    let fetch_site = if origin == gateway.base_url {
+        "same-origin"
+    } else {
+        "cross-site"
+    };
     reqwest::Client::new()
         .post(format!("{}/v1/messages", gateway.base_url))
         .header("content-type", "text/plain")
         .header("origin", origin)
         .header("referer", format!("{origin}/page"))
-        .header("sec-fetch-site", "cross-site")
+        .header("sec-fetch-site", fetch_site)
         .header("sec-fetch-mode", "no-cors")
         .body(r#"{"model":"mapped-model","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}"#)
         .send()
