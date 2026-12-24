@@ -100,7 +100,7 @@ Codex CLI의 `gateway_oauth`로 조직의 ID 공급자를 통해 개발자별로
 
 세 개의 Responses 경로는 HTTP `POST`와 인증된 WebSocket `GET` 업그레이드를 모두 허용합니다. 인증은 `101 Switching Protocols` 전에 완료됩니다. 소켓에서 `generate: false` 웜업은 로컬에서 완료되며, 일반 `response.create`는 기존 HTTP 계정 풀을 재사용하고 업스트림 스트리밍을 강제하여 첫 번째 터미널 이벤트까지 각 SSE `data:` 페이로드를 WebSocket 텍스트 프레임으로 전달합니다. 턴을 교체하거나 소켓을 닫으면 진행 중인 업스트림 본문이 취소됩니다. 클라이언트 프레임과 SSE 이벤트는 4 MiB로 제한되고, 전송에는 바운디드 백프레셔가 적용되며, 오류 프레임에는 안전한 응답 메타데이터만 포함됩니다.
 
-`[server.auth]`가 없으면 브라우저의 업그레이드는 먼저 `Sec-Fetch-Site`로 검사하며, `same-origin`과 `none`은 허용하고 그 외의 값은 거부합니다. 따라서 `Host`를 다시 쓰는 리버스 프록시 뒤에서도 교차 출처 보호가 약해지지 않습니다. `Sec-Fetch-Site`가 없으면 `Origin`과 `Host`를 비교하므로, 프록시는 `Sec-Fetch-Site`를 보존해야 합니다. 이 비교는 같은 호스트의 `http`와 `https`를 구분하지 못하므로, 루프백 이외의 용도에서는 `[server.auth]`로 엔드포인트를 보호하세요.
+`[server.auth]`가 없으면 브라우저의 업그레이드는 먼저 `Sec-Fetch-Site`로 검사하며, `same-origin`과 `none`은 허용하고 그 외의 값은 거부합니다. 따라서 `Host`를 다시 쓰는 리버스 프록시 뒤에서도 교차 출처 보호가 약해지지 않습니다. `Sec-Fetch-Site`가 없으면 `Origin`과 `Host`를 비교하므로, 프록시는 `Sec-Fetch-Site`를 보존해야 합니다. 브라우저는 HTTPS 또는 루프백 주소로 보내는 요청에만 이 헤더를 붙이므로, 다른 호스트에서 일반 `http://`로 연 페이지에는 항상 이 비교가 쓰입니다. 이런 구성에서 프록시가 `Host`를 다시 쓰면 업그레이드가 `403`으로 거부되므로, 원래 `Host`를 전달하도록 프록시를 설정하세요. 이 비교는 같은 호스트의 `http`와 `https`를 구분하지 못하므로, 루프백 이외의 용도에서는 `[server.auth]`로 엔드포인트를 보호하세요.
 
 ## 계정 프로비저닝
 
