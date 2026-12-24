@@ -175,8 +175,10 @@ pub(crate) struct StageContext<'a> {
     /// that sends no session header is routed statelessly; a delegated turn
     /// keys to its own pin.
     pub headers: &'a HeaderMap,
-    /// Set for `count_tokens`, which must reach the same tier as the real turn
-    /// without recording it.
+    /// Set for `count_tokens`, which is decided from the same session state as
+    /// the real turn and records nothing. It usually names the turn's tier, but
+    /// the turn can reach another one when it reads a newer session record than
+    /// the probe did, or when it asks a judge, which a probe never does.
     pub read_only: bool,
     /// Request-entry clock, shared with the rest of the request's timing.
     pub now: Instant,

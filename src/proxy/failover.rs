@@ -134,10 +134,11 @@ async fn forward_admitted(
         prices: &state.spend_prices,
         skips: state.accounts.upstream_skips(),
         headers,
-        // A count_tokens probe must reach the same tier as the turn it is
-        // measuring without recording it: Claude Code sends those with a history
-        // one turn behind, so a committing probe would let the stale history
-        // drive the session's pin.
+        // A count_tokens probe is decided from the same session state as the
+        // turn it measures, but records nothing: Claude Code sends those with a
+        // history one turn behind, so a committing probe would let the stale
+        // history drive the session's pin. `StageContext::read_only` says when
+        // the turn can still land on another tier.
         read_only: is_count_tokens(uri),
         now: started_at,
         pending: std::cell::Cell::new(None),

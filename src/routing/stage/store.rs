@@ -241,10 +241,11 @@ impl StageRouterStore {
     /// other gates have allowed a move. It reads the pin's usage history again
     /// under the lock, then estimates with the lock released.
     ///
-    /// `read_only` is set for `count_tokens`, which must reach the same tier as
-    /// the real turn without recording anything: Claude Code sends those probes
-    /// with a history one turn behind, so a committing probe would let the probe
-    /// drive the pin.
+    /// `read_only` is set for `count_tokens`, which reads the same pin as the
+    /// real turn without recording anything: Claude Code sends those probes with
+    /// a history one turn behind, so a committing probe would let the probe drive
+    /// the pin. [`StageContext::read_only`](super::StageContext::read_only) says
+    /// when the turn can still land on another tier.
     ///
     /// `now` is injected so dwell, TTL, and eviction are deterministically
     /// testable.
