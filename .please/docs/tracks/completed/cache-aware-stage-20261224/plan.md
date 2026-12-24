@@ -122,6 +122,7 @@ The spec's Out of Scope list applies. Considered and not built:
   Evidence: `cargo test --test router_judge` → 17 passed; `cargo test --lib routing::stage` → 138 passed; `cargo test --test stage_router` → 12 passed; clippy `-D warnings` exit 0 with default and all features; full workspace suite 5154 passed, 3 failed (all `tests/responses_chain_stream.rs`, #614), 2 ignored; commit 73fb2a3f. Also touched `src/routing/stage.rs` and `src/routing/stage/store.rs` for the store method, and moved shared test helpers to `tests/stage_router/cache_support.rs`
 - [x] (2026-12-24 06:26 KST) T005 Record the decision and document the check
   Evidence: `bun run build` in `site/` → 225 pages, exit 0; `bun run lint:docs` → 134 files clean; every listed page contains `max_cache_penalty` or `cache_stay`; all fragment links on the 12 changed built pages resolve; no new literal `**` in them; commit 31528b03. No cargo command was run, because the change is documentation only
+- [x] (2026-12-24 14:16 KST) Review-stage commits (SHA: `730fe74d`, `ed31e66b`, `d26c08e8`, `e77af677`, `a1c626ac`, `f6070d10`, `9b9c427e`, `0a01e4b0`, `15e6fb34`, `0520afba`, `fb3e4277`, `ed9a41db`, `e8ff9488`, `1a78f953`)
 
 ## Decision Log
 
@@ -142,3 +143,32 @@ The spec's Out of Scope list applies. Considered and not built:
 - 2026-12-24: The predictor needs at least three calls per model, and two earlier stays or returns that match the move. A session's first moves between tiers are therefore never blocked.
 - 2026-12-24: A blocked verdict leaves the session on the picker's default tier, so the next undecided turn asks the judge again until `max_judge_calls` is spent. A verdict that is followed pins the other tier, and later undecided turns are then `sticky` without a judge call.
 - 2026-12-24: The first visit to a tier and the first two returns to it always go through, because the first visit is not a sample for the predictor. The guide states the count this way.
+
+## Outcomes & Retrospective
+
+### What Was Shipped
+
+- `cache_aware` (default `false`) and `max_cache_penalty` (default `2.5`) on `type = "stage_router"`. A move that loses too much prompt cache is not made, and the turn reports the route source `cache_stay`.
+- The check covers scorer moves and judge verdicts in both directions. A move that a hard signal forces is exempt.
+- A bounded usage history per session and agent, read from served replies through the hook that spend tracking uses. It holds tiers and numbers, never text.
+- The stage router guide, the configuration reference, and the metrics guide in four languages, notes under `docs/`, and an ADR-0005 amendment.
+
+### What Went Well
+
+- Builds of `main` and `1a78f953` answered 746 identical requests the same way without the new keys, across seven configurations: same headers, bodies, upstream requests, and billed amounts. With the keys on, the same script reported differences, so it can fail.
+- Taking the predictor from `switchyard-costs` left only the comparison and the prices to write.
+
+### What Could Improve
+
+- Review, not T002, found that Cursor's constant one-in, one-out usage entered the history and made staying look free. When a feature starts to rely on a reported number, read each adapter that produces it first.
+- Several review findings were guide or comment sentences that claimed more than the code does, such as a token count always naming the same tier as its turn. Check each such sentence against the code when writing it.
+- The review loop did not end clean. It was stopped after its last documentation fixes, so no engine reviewed `1a78f953`.
+- greptile did not run in any round: the local Node is missing a library.
+- No live provider was called, and savings on real traffic are not measured.
+
+### Tech Debt Created
+
+- TD-047: two source files grew past the 500-line guideline.
+- TD-048: three comments still say that a token count reaches the same tier as its turn.
+- TD-049: auxiliary requests can enter the usage history.
+- TD-050: the stage router example in `shunt.toml.example` uses a removed table. It was already wrong on `main`.
