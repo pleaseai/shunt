@@ -280,10 +280,11 @@ turns count as delegated in place of the agent-id rule above.
   flag on such a request counts for that turn alone.
 - A `count_tokens` probe records nothing — Claude Code sends those with a
   history one turn behind, so a committing probe would let stale history drive
-  the pin. Once a session is pinned, the probe and the turn that follows read the
-  same pin and so reach the same tier; on an *unpinned* session the probe is
-  scored from its own history and can land on a different tier than the turn
-  after it.
+  the pin. Once a session is pinned, the probe and the turn that follows start from
+  the same pin, but they can still reach different tiers: the probe reads that older
+  history, consults no judge, and with `cache_aware` on may miss the usage of the
+  previous reply. On an *unpinned* session the probe is scored from its own history
+  and can land on a different tier than the turn after it.
 - Pins survive a config reload, but a pin remembers a fingerprint of the router
   table it was made under: edit one router and only its own pins are dropped.
   That fingerprint destructures the config struct rather than dotting into it, so
