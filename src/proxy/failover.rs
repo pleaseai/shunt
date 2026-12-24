@@ -557,9 +557,9 @@ async fn forward_admitted(
     // The tier's own first upstream, read before a skip window can drop it: an
     // answer from any other one says nothing about the tier's cache. `None` for
     // every request without a `cache_aware` stage router's pin.
-    let history = history.zip(routes.first()).map(|(recorder, first)| {
-        crate::stream_metrics::HistoryTap::new(recorder, prompt_bytes, first)
-    });
+    let history = history
+        .zip(routes.first())
+        .and_then(|(recorder, first)| history_tap(&state.config, recorder, prompt_bytes, first));
     // The route list is final here, so an upstream inside a refusal skip
     // window drops out once, before either chain shape is built (#817).
     let mut base_headers = base_headers;
@@ -1301,6 +1301,20 @@ fn stamp_gateway_headers(
             response.headers_mut().insert(name, value);
         }
     }
+}
+
+/// The recorder of a turn whose tier starts at `first`. `None` for a Cursor
+/// upstream: Cursor reports no token usage, and its adapter fills in constants.
+fn history_tap(
+    config: &crate::config::Config,
+    recorder: routing::stage::store::HistoryRecorder,
+    prompt_bytes: usize,
+    first: &routing::Route,
+) -> Option<crate::stream_metrics::HistoryTap> {
+    let cursor = config
+        .provider(&first.provider)
+        .is_some_and(|provider| provider.kind == crate::config::ProviderKind::Cursor);
+    (!cursor).then(|| crate::stream_metrics::HistoryTap::new(recorder, prompt_bytes, first))
 }
 
 #[cfg(test)]

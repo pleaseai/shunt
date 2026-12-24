@@ -26,7 +26,7 @@ use crate::gateway::spend::{
 use crate::routing::{
     context::RouterContext,
     stage::{
-        store::{upstream_identity, UsageRecord},
+        store::{upstream_identity, HistoryRecorder, UsageRecord},
         StageTier,
     },
 };
@@ -500,4 +500,24 @@ async fn a_judged_turn_records_the_answer_and_not_the_judge() {
     assert_eq!(undecided.send(&state).await, StatusCode::OK);
     assert_eq!(upstreams.judge.received_requests().await.unwrap().len(), 1);
     assert_eq!(recorded(&state, None), Some(vec![record(&undecided, 10)]));
+}
+
+/// Cursor's address is fixed to its own hosts, so no mock can answer for it;
+/// this asks for the tap of a chain that starts there.
+#[tokio::test]
+async fn a_cursor_first_upstream_gets_no_history_tap() {
+    let upstreams = Upstreams::start().await;
+    for (kind, tapped) in [
+        (ProviderKind::Anthropic, true),
+        (ProviderKind::Cursor, false),
+    ] {
+        let mut config = upstreams.config(ROUTER);
+        config.upstreams[0].kind = Some(kind);
+        let state = state(config);
+        let first = crate::routing::resolve_model(&state.config, "capable-alias");
+        assert_eq!(first.provider, "first");
+        let (_history, recorder) = HistoryRecorder::standalone(StageTier::Capable);
+        let tap = super::history_tap(&state.config, recorder, 100, &first);
+        assert_eq!(tap.is_some(), tapped, "{kind:?}");
+    }
 }

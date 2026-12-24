@@ -534,9 +534,12 @@ upstream of each tier.
 - **It assumes the current model's cache is still warm.** After a long pause the
   provider may have dropped it. Staying then looks cheaper than it is.
 - **A missing cache count can look like zero.** For providers reached through the
-  Responses, Cursor, or Antigravity translation, shunt reports zero cache reads when
-  the upstream sends no count. On the current tier the check then blocks too little.
-  On the destination it can block too much.
+  Responses or Antigravity translation, shunt reports zero cache reads when the
+  upstream sends no count. On the current tier the check then blocks too little. On
+  the destination it can block too much.
+- **Cursor calls are not recorded.** Cursor reports no token usage, so shunt records
+  no call served by a Cursor upstream, and this check does not block a move to or
+  from such a tier.
 - **The history is short and temporary.** shunt keeps at most 64 calls per session
   and agent, as tiers, sizes, and token counts, never text. The history goes when the
   session's pin goes, and it does not survive a restart. Only complete replies from
