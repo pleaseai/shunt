@@ -102,5 +102,5 @@ AI Gateway, …) is one config table away — no code changes.
 
 - `cargo build` / `cargo build --release`
 - `cargo fmt --all --check` (format), `cargo clippy --all-targets --all-features -- -D warnings` (lint)
-- CI runs format, clippy, and tests with `RUSTFLAGS=-D warnings`
+- CI runs format, clippy, and tests with `RUSTFLAGS=-D warnings`, on the Rust version pinned as `RUST_VERSION` in `.github/workflows/ci.yml`
 - Third-party GitHub Actions pinned to full commit SHAs
