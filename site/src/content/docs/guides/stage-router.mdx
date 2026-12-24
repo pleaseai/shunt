@@ -551,7 +551,10 @@ upstream of each tier.
   session's pin goes, and it does not survive a restart. Only complete replies from
   the tier's own first upstream are recorded, so a failover reply is not. An
   auto-mode classifier request is not recorded either and does not pause the check, but
-  it still counts toward `min_dwell_turns`.
+  it still counts toward `min_dwell_turns`. The same goes for requests of the
+  `auxiliary` class, such as title and summary calls, which shunt can tell apart only
+  when the client sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`. Without it they are
+  recorded like turns, as `compaction` requests are in either case.
 - **A turn that was not recorded pauses the check.** After one, the check lets a move
   through until a reply is recorded again.
 - **A new first upstream starts over.** When a tier's first upstream changes in a

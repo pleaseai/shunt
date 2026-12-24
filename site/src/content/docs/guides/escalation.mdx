@@ -108,7 +108,9 @@ Before you turn it on:
 - **A judged strong turn does not stream live.** It reaches the client only after
   it is complete and judged.
 - **Turns of one session wait for a held turn.** The session's delegated children
-  share its state, so their turns queue behind it too.
+  share its state, so their turns queue behind it too. The wait counts against the
+  queued turn's deadline: its judge gets only what is left, and if that runs out
+  the finished answer is served as for any judge timeout.
 - **Raise `max_judge_calls`.** Weak and strong turns draw on the same allowance,
   `8` by default and never refunded; each delegated agent id has its own, and
   delegated turns with no agent id share one more per session. Once one agent's
