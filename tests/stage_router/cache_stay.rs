@@ -93,6 +93,7 @@ fn a_move_that_loses_the_cache_is_served_by_the_current_tier() {
     if !can_bind_loopback() {
         return;
     }
+    let _env = common::set_env_blocking(&[]);
     Counters::observe(|counters| async move {
         let up = (
             writing_messages as fn() -> Value,
@@ -137,6 +138,7 @@ fn a_blocked_move_adds_no_note_and_counts_no_flip() {
     if !can_bind_loopback() {
         return;
     }
+    let _env = common::set_env_blocking(&[]);
     Counters::observe(|counters| async move {
         let flips = || counters.take("shunt.stage_router.flips").len();
 
@@ -162,6 +164,7 @@ async fn a_critical_error_still_reaches_the_capable_upstream() {
     if !can_bind_loopback() {
         return;
     }
+    let _env = common::env_lock().await;
     let session = Session::settled(LIMIT, writing_messages, erroring_messages).await;
     let blocked = session.turn(stalled_messages()).await;
     assert_eq!(blocked, served(EFFICIENT_MODEL, "cache_stay"));
@@ -174,6 +177,7 @@ async fn a_token_count_reaches_the_upstream_of_the_real_turn() {
     if !can_bind_loopback() {
         return;
     }
+    let _env = common::env_lock().await;
     for (limit, model) in [(LIMIT, EFFICIENT_MODEL), (NO_LIMIT, CAPABLE_MODEL)] {
         let session = Session::settled(limit, writing_messages, erroring_messages).await;
         for path in ["/v1/messages/count_tokens", "/v1/messages"] {
