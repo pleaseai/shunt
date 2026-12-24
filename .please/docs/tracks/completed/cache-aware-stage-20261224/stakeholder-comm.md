@@ -32,7 +32,7 @@ Hello. The work for issue #941 is finished and is now in review.
 - The first few changes of model in a conversation always go through, because the check needs some history first.
 - A move that a critical error or a compacted conversation forces always goes through.
 - A model with no known price is never checked. GPT models need a price override, and adding one also turns on spend tracking.
-- The check needs token counts that include cache use. It never stops a move to or from a Cursor, Gemini, or Antigravity model, because shunt gets no such counts for them. On other providers that leave out cache use, it can block too little or too much.
+- The check needs token counts that include cache use. It never stops a move to or from a Cursor model, or a Gemini or Antigravity model that shunt calls over the network, because shunt gets no such counts for them. On other providers that leave out cache use, it can block too little or too much.
 - The result is an estimate for the next call only. It assumes the current model's cache is still warm. On subscription accounts, list prices stand in for quota.
 - We tested against a simulated provider only. We have not measured savings on real traffic.
 - Before you go back to an older version of shunt, remove both settings. Older versions refuse to load a configuration that contains them.

@@ -153,16 +153,10 @@ pub fn resolve_chain(
     read_only: bool,
     now: Instant,
 ) -> Result<Vec<Route>, ShuntError> {
-    // List prices without `[server.spend]`, and then nothing to allocate.
-    let prices = PriceTable::from_config(
-        config
-            .server
-            .spend
-            .as_ref()
-            .and_then(|spend| spend.pricing.as_ref()),
-    );
-    // Production borrows the account pool's table, so building one is no part of
-    // what a request pays.
+    // Production borrows both tables, so building them is no part of what a
+    // request pays. List prices do for every config: only the `cache_aware` check
+    // reads a price, and it returns first here, where no usage is ever recorded.
+    static PRICES: LazyLock<PriceTable> = LazyLock::new(|| PriceTable::from_config(None));
     static SKIPS: LazyLock<UpstreamSkips> = LazyLock::new(UpstreamSkips::default);
     let stage = StageContext {
         store: &store.0,
@@ -170,7 +164,7 @@ pub fn resolve_chain(
         // This request was never bytes. Only a `cache_aware` router reads the
         // size, and zero gives it no estimate.
         prompt_bytes: 0,
-        prices: &prices,
+        prices: &PRICES,
         skips: &SKIPS,
         headers,
         read_only,

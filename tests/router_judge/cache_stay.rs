@@ -68,7 +68,8 @@ impl Session {
     async fn start(limit: f64, direction: Direction) -> Self {
         let upstreams = Upstreams::start().await;
         let judge = MockServer::start().await;
-        Mock::given(path("/v1/messages"))
+        Mock::given(method("POST"))
+            .and(path("/v1/messages"))
             .respond_with(verdict(direction.p_solve))
             .mount(&judge)
             .await;
