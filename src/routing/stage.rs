@@ -37,7 +37,7 @@ use crate::accounts::UpstreamSkips;
 use crate::adapters::anthropic::is_classifier_request;
 use crate::config::{ClassifyTrigger, Config, StageRouterConfig, StageRouterPicker};
 use crate::gateway::spend::pricing::PriceTable;
-use crate::routing::context::RouterContext;
+use crate::routing::context::{RequestClass, RouterContext};
 use crate::routing::outcome::RouterOutcome;
 
 /// Which tier a request was routed to.
@@ -310,9 +310,14 @@ pub(crate) fn select(
         context.now,
     );
     let (decision, mut pin) = (applied.decision, applied.pin);
-    // An auto-mode classifier request carries its parent's session id but is no
-    // turn of the conversation, so its reply stays out of the usage history.
-    if router.cache_aware && is_classifier_request(context.request) {
+    // An auto-mode classifier request and an `auxiliary` call (a title, a
+    // summary) carry the session id but are no turn of the conversation, so
+    // their replies stay out of the usage history. A `compaction` call sends the
+    // conversation itself and is recorded.
+    if router.cache_aware
+        && (hints.request_class == Some(RequestClass::Auxiliary)
+            || is_classifier_request(context.request))
+    {
         if let Some(pin) = pin.as_mut() {
             pin.mark_side_request();
         }
