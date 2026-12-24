@@ -202,6 +202,29 @@ fn access_token(account_id: &str) -> String {
     )
 }
 
+async fn start_unauthenticated_gateway(
+    upstream: &RunningServer,
+    env: &mut common::EnvVars,
+) -> RunningServer {
+    let account_env = "SHUNT_TEST_INBOUND_WS_ACCOUNT_ORIGIN".to_string();
+    env.set(&account_env, access_token("account-1"));
+
+    let mut config = Config::default();
+    let provider = config.providers.get_mut("codex").unwrap();
+    provider.base_url = format!("http://{}", upstream.address);
+    provider.accounts = vec![AccountConfig {
+        name: "account-1".to_string(),
+        token_env: Some(account_env),
+        ..Default::default()
+    }];
+    config.server.codex_endpoint = Some(CodexEndpointConfig {
+        provider: "codex".to_string(),
+        routes: Vec::new(),
+    });
+    let (router, _, _) = server::build_router(config).unwrap();
+    start_server(router).await
+}
+
 async fn start_gateway(
     upstream: &RunningServer,
     suffix: &str,
@@ -232,6 +255,37 @@ async fn start_gateway(
     });
     let (router, _, _) = server::build_router(config).unwrap();
     start_server(router).await
+}
+
+#[tokio::test]
+async fn same_origin_handshake_passes_rewritten_host_but_cross_site_is_refused() {
+    let mut env = common::env_lock().await;
+    let (upstream, _) = start_upstream(Vec::new()).await;
+    let gateway = start_unauthenticated_gateway(&upstream, &mut env).await;
+    let client = reqwest::Client::new();
+    let request = |origin: &str, fetch_site: &str| {
+        client
+            .get(format!("http://{}/responses", gateway.address))
+            .header("connection", "upgrade")
+            .header("upgrade", "websocket")
+            .header("sec-websocket-version", "13")
+            .header("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ==")
+            .header("host", "127.0.0.1:8787")
+            .header("origin", origin)
+            .header("sec-fetch-site", fetch_site)
+    };
+
+    let same_origin = request("https://shunt.example", "same-origin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(same_origin.status(), StatusCode::SWITCHING_PROTOCOLS);
+
+    let cross_site = request("https://evil.example", "cross-site")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), StatusCode::FORBIDDEN);
 }
 
 async fn connect(
