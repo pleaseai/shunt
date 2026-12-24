@@ -34,9 +34,11 @@ pub fn is_hop_by_hop(name: &HeaderName) -> bool {
 /// Fetch Metadata is the authoritative browser signal because a reverse proxy
 /// may rewrite `Host`; the Origin/Host comparison remains the fallback for
 /// browsers that do not send it. Neither signal is accepted when it says
-/// cross-origin. `Origin: null` (a sandboxed frame, a `data:` URL) fails too.
-/// On its own this does not stop a rebinding attack, where the attacker's name
-/// resolves to this host and the page really is same-origin.
+/// cross-origin. The fallback also refuses `Origin: null` (a sandboxed frame, a
+/// `data:` URL). With `Sec-Fetch-Site: same-origin` it passes, because a page
+/// under `Referrer-Policy: no-referrer` can send that pair. On its own this does
+/// not stop a rebinding attack, where the attacker's name resolves to this host
+/// and the page really is same-origin.
 pub(crate) fn same_origin_or_non_browser(headers: &HeaderMap) -> bool {
     if let Some(site) = headers
         .get("sec-fetch-site")
