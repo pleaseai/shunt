@@ -1304,7 +1304,7 @@ fn stamp_gateway_headers(
 }
 
 /// The recorder of a turn whose tier starts at `first`. `None` for a Cursor
-/// upstream: Cursor reports no token usage, and its adapter fills in constants.
+/// upstream: its adapter reads no token counts from Cursor and fills in constants.
 fn history_tap(
     config: &crate::config::Config,
     recorder: routing::stage::store::HistoryRecorder,

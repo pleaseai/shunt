@@ -442,14 +442,16 @@ that served it, the provider and the upstream model. When a tier's first upstrea
 changes in a config reload, the pin stays but the check ignores every record up to
 the last one that names the old upstream.
 
-The Responses and Antigravity translators report
+The Responses translator and the `antigravity_cli` adapter report
 `cache_read_input_tokens: 0` when the upstream sent no count. The history cannot
 tell that from a real miss. On the current tier the check then blocks too little; on
 the destination it can block too much.
 
-Cursor reports no token usage, and its adapter fills in constants. shunt therefore
-records no call served by a Cursor upstream, and this check does not block a move to
-or from a tier whose first upstream is Cursor.
+The adapter behind `gemini` and `antigravity` providers reports no cache-read count
+at all, so there is nothing to estimate reuse from. The Cursor adapter reads no token
+counts from Cursor and fills in constants, so shunt records no call served by a
+Cursor upstream. The check never blocks a move to or from a tier whose first upstream
+is of one of these kinds.
 
 **A blocked move is a stayed turn.** It opens no hold, adds no handoff note, and
 counts no flip, and dwell goes on counting. A scorer move that was blocked consults
