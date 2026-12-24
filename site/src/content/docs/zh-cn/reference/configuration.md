@@ -54,7 +54,7 @@ description: 每一个 shunt.toml 键 —— server、providers、routes、model
 
 `tokens_env` 自身的值也和其他配置文件字符串一样,可以写成 `${VAR}` / `${file:...}`(见 [Secret 引用](#secret-引用))——它仍然指向 shunt 用来读取 token 的环境变量。
 
-未配置入站认证时(既没有此表,也没有 `[server.gateway]` 登录),注入凭据的路由会以 `403 permission_error` 拒绝跨源请求。若存在 `Sec-Fetch-Site`,则以它为准:仅 `same-origin` 和 `none` 会放行。因此,即使反向代理改写了 `Host`,同源浏览器请求仍可通过,跨源保护也不会放宽。若 `Sec-Fetch-Site` 缺失,shunt 会回退到比较 `Origin` 与 `Host`;此类代理必须保留 `Sec-Fetch-Site`。浏览器只向 HTTPS 或回环地址发送该标头,因此从其他主机通过普通 `http://` 打开的页面始终使用这一比较。在这种部署中,如果代理改写了 `Host`,页面的请求会被 `403` 拒绝;请将代理配置为转发原始 `Host`。未配置此表时,入站 Codex 路由也会以 OpenAI 格式的 `403 forbidden` 拒绝同类请求。不发送 `Origin` 的非浏览器客户端不受影响。配置了入站认证时不执行此检查;从其他源调用 shunt 的浏览器应用需要配置 `[server.auth]`。无论如何配置,shunt 在将请求转发到上游之前都会删除 `Origin`、`Referer` 和 `Sec-Fetch-*`。
+未配置入站认证时(既没有此表,也没有 `[server.gateway]` 登录),注入凭据的路由会以 `403 permission_error` 拒绝跨源请求。若存在 `Sec-Fetch-Site`,则以它为准:仅 `same-origin` 和 `none` 会放行。因此,即使反向代理改写了 `Host`,同源浏览器请求仍可通过,跨源保护也不会放宽。若 `Sec-Fetch-Site` 缺失,shunt 会回退到比较 `Origin` 与 `Host`;此类代理必须保留 `Sec-Fetch-Site`。浏览器只向 HTTPS 或回环地址发送该标头,因此通过普通 `http://` 发往其他地址上 shunt 的请求始终使用这一比较。在这种部署中,如果代理改写了 `Host`,即使是同源请求也会被 `403` 拒绝;请将代理配置为转发原始 `Host`。未配置此表时,入站 Codex 路由也会以 OpenAI 格式的 `403 forbidden` 拒绝同类请求。不发送 `Origin` 的非浏览器客户端不受影响。配置了入站认证时不执行此检查;从其他源调用 shunt 的浏览器应用需要配置 `[server.auth]`。无论如何配置,shunt 在将请求转发到上游之前都会删除 `Origin`、`Referer` 和 `Sec-Fetch-*`。
 
 ### `[[server.auth.jwt]]`(可选)
 

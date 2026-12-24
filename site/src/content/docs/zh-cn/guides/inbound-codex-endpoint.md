@@ -100,7 +100,7 @@ http_headers = { "x-shunt-token" = "<token>" }
 
 这三个 Responses 路径同时接受 HTTP `POST` 和经过身份验证的 WebSocket `GET` 升级。身份验证在 `101 Switching Protocols` 之前完成。在套接字上，`generate: false` 预热在本地完成；常规的 `response.create` 帧复用 HTTP 账户池，强制上游流式传输，并在第一个终端事件之前将每个 SSE `data:` 有效载荷作为 WebSocket 文本帧转发。替换轮次或关闭套接字将取消活动的上游请求体。客户端帧和 SSE 事件限制为 4 MiB，发送应用有界背压，协议/上游故障使用仅包含安全响应元数据的独立 `type: "error"` 帧。
 
-没有 `[server.auth]` 时，浏览器发起的升级先按 `Sec-Fetch-Site` 检查：`same-origin` 和 `none` 放行，其他值一律拒绝。因此即使反向代理改写了 `Host`，跨源保护也不会放宽。若 `Sec-Fetch-Site` 缺失，则回退到比较 `Origin` 与 `Host`，所以代理必须保留 `Sec-Fetch-Site`。浏览器只向 HTTPS 或回环地址发送该标头，因此从其他主机通过普通 `http://` 打开的页面始终使用这一比较。在这种部署中，如果代理改写了 `Host`，升级请求会被 `403` 拒绝；请将代理配置为转发原始 `Host`。该比较无法区分同一主机上的 `http` 与 `https`，因此在回环之外的场景请用 `[server.auth]` 保护该端点。
+没有 `[server.auth]` 时，浏览器发起的升级先按 `Sec-Fetch-Site` 检查：`same-origin` 和 `none` 放行，其他值一律拒绝。因此即使反向代理改写了 `Host`，跨源保护也不会放宽。若 `Sec-Fetch-Site` 缺失，则回退到比较 `Origin` 与 `Host`，所以代理必须保留 `Sec-Fetch-Site`。浏览器只向 HTTPS 或回环地址发送该标头，因此通过普通 `http://` 发往其他地址上 shunt 的请求始终使用这一比较。在这种部署中，如果代理改写了 `Host`，即使是同源的升级请求也会被 `403` 拒绝；请将代理配置为转发原始 `Host`。该比较无法区分同一主机上的 `http` 与 `https`，因此在回环之外的场景请用 `[server.auth]` 保护该端点。
 
 ## 账户预配
 
