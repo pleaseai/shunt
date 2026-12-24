@@ -267,9 +267,10 @@ async fn streams_and_messages_are_recorded_with_and_without_spend() {
     for spend in [false, true] {
         let mut config = upstreams.config(ROUTER);
         if spend {
+            // Empty `tokens_env` so an ambient `SHUNT_ADMIN_TOKENS` cannot fail the build.
             config.server.admin = Some(
                 toml::from_str(
-                    "write_keys = [{ id = \"ops\", key = \"not-a-real-admin-key-only-for-this-unit-test\" }]",
+                    "tokens_env = \"\"\nwrite_keys = [{ id = \"ops\", key = \"not-a-real-admin-key-only-for-this-unit-test\" }]",
                 )
                 .unwrap(),
             );
