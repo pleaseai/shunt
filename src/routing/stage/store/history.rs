@@ -46,7 +46,8 @@ pub(crate) struct UsageRecord {
     /// late): which cache this call found is then unknown. A record is also
     /// marked when a late one is later placed right before it. Turns are
     /// numbered as they get recorders, and a missing turn that reports later
-    /// does not clear the mark.
+    /// does not clear the mark. A history's first record is not marked when it
+    /// is recorded, even if earlier turns had none.
     pub(crate) after_gap: bool,
 }
 
