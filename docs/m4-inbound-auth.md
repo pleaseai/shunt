@@ -303,10 +303,10 @@ spends the pool, and against `claude_oauth` it used to cost far more (below).
 So an injected-credential route without inbound auth refuses a request from another browser
 origin with `403 permission_error`. When present, `Sec-Fetch-Site` is the primary signal:
 only `same-origin` and `none` pass. This lets a trusted reverse proxy rewrite `Host` without
-blocking a browser page served from the gateway's origin. Browsers attach `Origin` to every
-cross-origin request that can carry a body, and a page can neither forge nor remove it;
-`Origin: null` (a sandboxed frame) is refused too. If `Sec-Fetch-Site` is absent or malformed,
-shunt falls back to comparing the `Origin` authority with `Host`. A proxy that rewrites `Host`
+blocking a browser page served from the gateway's origin. If `Sec-Fetch-Site` is absent,
+shunt falls back to comparing the `Origin` authority with `Host`. Browsers attach `Origin` to
+every cross-origin request that can carry a body, and a page can neither forge nor remove it;
+the fallback refuses `Origin: null` (a sandboxed frame) too. A proxy that rewrites `Host`
 must preserve `Sec-Fetch-Site` for browser requests to pass. Non-browser clients send no
 `Origin` and are unaffected. The rule is `crate::headers::same_origin_or_non_browser`, also
 used by the Codex WebSocket handshake since M7. The fallback compares authorities only,
