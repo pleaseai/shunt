@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.69.0](https://github.com/pleaseai/shunt/compare/v0.68.0...v0.69.0) (2026-12-24)
+
+
+### Features
+
+* **routing:** keep a stage session on its model when a move costs too much ([#959](https://github.com/pleaseai/shunt/issues/959)) ([6344648](https://github.com/pleaseai/shunt/commit/6344648a5c41b8189ad1b2b07fe490f4b734d1f4))
+* **routing:** return escalated sessions to the weak model ([#946](https://github.com/pleaseai/shunt/issues/946)) ([7f88f9d](https://github.com/pleaseai/shunt/commit/7f88f9d5e3c7382cbadba81c60a2e4efcdd52f14)), closes [#940](https://github.com/pleaseai/shunt/issues/940)
+* **routing:** support decision models as the routing judge ([#953](https://github.com/pleaseai/shunt/issues/953)) ([7e3852a](https://github.com/pleaseai/shunt/commit/7e3852a3ebe3c81959ec1c82802a6705af43313d))
+* **routing:** tune how the LLM classifier treats unmatched requests and images ([#950](https://github.com/pleaseai/shunt/issues/950)) ([1221cab](https://github.com/pleaseai/shunt/commit/1221cabf608558271268c19085d8f0bbe88a51a6))
+* **routing:** upgrade Switchyard to 0.5.0 ([#944](https://github.com/pleaseai/shunt/issues/944)) ([7ac1c00](https://github.com/pleaseai/shunt/commit/7ac1c000942a59994b0951a2f05d60494f486a04))
+
+
+### Bug Fixes
+
+* **proxy:** log gateway refusals apart from upstream failures ([#957](https://github.com/pleaseai/shunt/issues/957)) ([e5d50e3](https://github.com/pleaseai/shunt/commit/e5d50e329b22638fcb9b90bd36584d02a169c2a6))
+* **reload:** warm the tiktoken encoder when a reload adds local counting ([#954](https://github.com/pleaseai/shunt/issues/954)) ([40bb8da](https://github.com/pleaseai/shunt/commit/40bb8da4a78cef167b75a6da8b1409b8f7557cad))
+* **routing:** keep auxiliary requests out of the cache_aware usage history ([#965](https://github.com/pleaseai/shunt/issues/965)) ([f566f94](https://github.com/pleaseai/shunt/commit/f566f942df224158ee42ad1de45b56e2d188c090))
+* **routing:** serve a queued escalation turn whose deadline ends in the judge ([#958](https://github.com/pleaseai/shunt/issues/958)) ([9433dfc](https://github.com/pleaseai/shunt/commit/9433dfcb502aca875997f91509f6cdcd280865d7))
+* **server:** trust fetch metadata for same-origin requests ([#966](https://github.com/pleaseai/shunt/issues/966)) ([29a9f27](https://github.com/pleaseai/shunt/commit/29a9f27a1a0a38812b9ded39322071e16cd5aae6))
+
 ## [0.68.0](https://github.com/pleaseai/shunt/compare/v0.67.0...v0.68.0) (2026-12-21)
 
 
