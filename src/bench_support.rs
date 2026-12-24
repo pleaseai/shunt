@@ -22,7 +22,7 @@
 //! expose.
 
 use std::cell::Cell;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
 use axum::http::HeaderMap;
@@ -161,6 +161,9 @@ pub fn resolve_chain(
             .as_ref()
             .and_then(|spend| spend.pricing.as_ref()),
     );
+    // Production borrows the account pool's table, so building one is no part of
+    // what a request pays.
+    static SKIPS: LazyLock<UpstreamSkips> = LazyLock::new(UpstreamSkips::default);
     let stage = StageContext {
         store: &store.0,
         request,
@@ -168,7 +171,7 @@ pub fn resolve_chain(
         // size, and zero gives it no estimate.
         prompt_bytes: 0,
         prices: &prices,
-        skips: &UpstreamSkips::default(),
+        skips: &SKIPS,
         headers,
         read_only,
         now,
