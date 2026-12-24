@@ -43,9 +43,10 @@ pub(crate) struct UsageRecord {
     pub(crate) upstream: u64,
     /// Whether, when this call was recorded, the turn numbered before it had
     /// no record or a later-numbered one already had one (this one finished
-    /// late): which cache this call found is then unknown. Turns are numbered
-    /// as they get recorders, and a missing turn that reports later does not
-    /// clear the mark.
+    /// late): which cache this call found is then unknown. A record is also
+    /// marked when a late one is later placed right before it. Turns are
+    /// numbered as they get recorders, and a missing turn that reports later
+    /// does not clear the mark.
     pub(crate) after_gap: bool,
 }
 
@@ -114,6 +115,9 @@ impl UsageHistory {
             .iter()
             .position(|&(s, t)| s > seq && t > turn)
             .unwrap_or(log.order.len());
+        if let Some(displaced) = log.records.get_mut(at) {
+            displaced.after_gap = true;
+        }
         log.order.insert(at, (seq, turn));
         log.records.insert(at, record);
     }

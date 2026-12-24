@@ -174,6 +174,41 @@ fn a_record_is_marked_when_a_turn_before_it_has_none() {
     assert!(history.snapshot().latest_recorded);
 }
 
+#[test]
+fn a_first_record_is_marked_once_a_late_one_is_placed_before_it() {
+    let history = Arc::<UsageHistory>::default();
+    let first = HistoryRecorder::new(&history, Capable);
+    let second = HistoryRecorder::new(&history, Capable);
+    second.record(100, &usage(2));
+    assert!(!history.records()[0].after_gap);
+    first.record(100, &usage(1));
+    let marked: Vec<_> = history
+        .records()
+        .iter()
+        .map(|r| (r.input, r.after_gap))
+        .collect();
+    assert_eq!(marked, [(1, true), (2, true)]);
+}
+
+#[test]
+fn a_later_record_is_marked_once_a_late_one_is_placed_before_it() {
+    let history = Arc::<UsageHistory>::default();
+    HistoryRecorder::new(&history, Capable).record(100, &usage(1));
+    let [a, b, c] = [3, 2, 4].map(|seq| HistoryRecorder::for_decision(&history, Capable, seq));
+    let marked = || -> Vec<_> {
+        history
+            .records()
+            .iter()
+            .map(|r| (r.input, r.after_gap))
+            .collect()
+    };
+    b.record(100, &usage(3));
+    c.record(100, &usage(4));
+    assert_eq!(marked(), [(1, false), (3, true), (4, false)]);
+    a.record(100, &usage(2));
+    assert_eq!(marked(), [(1, false), (3, true), (2, true), (4, true)]);
+}
+
 /// Turns 1, 2, 4, 3 report: turn 4 is last and turn 3 is its predecessor.
 #[test]
 fn a_late_reply_is_placed_at_its_turn() {
