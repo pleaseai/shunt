@@ -177,7 +177,7 @@ One table, no code changes:
 | MiniMax China | `https://api.minimax.cn/anthropic` | `MiniMax-M3` |
 | OpenCode Zen | `https://opencode.ai/zen` | `claude-fable-5-1`, `gpt-6-astra` — curated cross-vendor catalog; reads `x-api-key` |
 | Cheaper Inference | `https://api.cheaperinference.com` | `gpt-5.4`, `deepseek-v4-flash`, `glm-5.3` — OpenAI-compatible gateway with a Messages endpoint |
-| MartLLM | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`, `anthropic/claude-sonnet-5`, `openai/gpt-5.4-mini` — `vendor/model` ids from many labs; OpenAI- and Anthropic-compatible |
+| MartLLM | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`, `z-ai/glm-5.3`, `moonshotai/kimi-k2.6` — `vendor/model` ids from many labs; OpenAI- and Anthropic-compatible |
 | OpenRouter | `https://openrouter.ai/api` | `anthropic/claude-opus-4.8` |
 | Vercel AI Gateway | `https://ai-gateway.vercel.sh` | `anthropic/claude-opus-4.8` |
 

@@ -46,7 +46,7 @@ display_name = "DeepSeek V4.1 Flash (via MartLLM)"
 martllm = "deepseek/deepseek-v4.1-flash"
 ```
 
-MartLLM serves models from many labs under `vendor/model` ids such as `deepseek/deepseek-v4.1-flash`, `anthropic/claude-sonnet-5`, or `openai/gpt-5.4-mini`. Verify the id against `https://api.martllm.com/v1/models` (public, no key) before routing. Claude Code appends its `[1m]` context-window hint to the inbound model id, never to `upstream_model` values; shunt strips the hint from inbound requests before route matching.
+MartLLM serves models from many labs under `vendor/model` ids such as `deepseek/deepseek-v4.1-flash`, `z-ai/glm-5.3`, or `moonshotai/kimi-k2.6`. Verify the id against `https://api.martllm.com/v1/models` (public, no key) before routing. Claude Code appends its `[1m]` context-window hint to the inbound model id, never to `upstream_model` values; shunt strips the hint from inbound requests before route matching.
 
 ## Validate
 

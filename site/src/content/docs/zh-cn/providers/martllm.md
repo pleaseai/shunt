@@ -4,7 +4,7 @@ description: 用 MARTLLM_API_KEY 将映射的模型路由到 MartLLM 的 Message
 ---
 
 **MartLLM** 是一个同时提供 OpenAI 兼容端点和 **Anthropic Messages** 端点的 LLM 网关。一个 API
-密钥即可使用多家实验室的模型,包括 Claude 模型。由于它提供 `/v1/messages`,shunt 原样转发
+密钥即可使用多家实验室的模型(不提供 Claude 和 GPT 聊天模型)。由于它提供 `/v1/messages`,shunt 原样转发
 Claude Code 的 Messages 请求并注入密钥。内置的 `martllm` 预设提供 `kind = "anthropic"`、
 `base_url = "https://api.martllm.com"`,以及来自 `MARTLLM_API_KEY` 的 API 密钥认证。
 
@@ -55,8 +55,8 @@ export MARTLLM_API_KEY='...'
 | 模型 ID | 说明 |
 | :-- | :-- |
 | `deepseek/deepseek-v4.1-flash` | DeepSeek 模型 |
-| `anthropic/claude-sonnet-5` | Anthropic 模型 |
-| `openai/gpt-5.4-mini` | OpenAI 模型 |
+| `z-ai/glm-5.3` | Z.ai (GLM) 模型 |
+| `moonshotai/kimi-k2.6` | Moonshot AI (Kimi) 模型 |
 
 路由新 ID 前请先查看最新列表。在 Claude Code 中通过 `ANTHROPIC_MODEL`、
 `ANTHROPIC_CUSTOM_MODEL_OPTION` 或子 agent 的 `model:` frontmatter 选择一个已路由的 ID。要在

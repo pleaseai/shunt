@@ -4,7 +4,7 @@ description: Route mapped models to the MartLLM Messages endpoint with a MARTLLM
 ---
 
 **MartLLM** is an LLM gateway with OpenAI-compatible and **Anthropic Messages** endpoints. One API
-key gives access to models from many labs, Claude models included. Because it serves
+key gives access to models from many labs (Claude and GPT chat models are not offered). Because it serves
 `/v1/messages`, shunt forwards Claude Code's Messages request as-is and injects the key. The
 built-in `martllm` preset supplies `kind = "anthropic"`, `base_url = "https://api.martllm.com"`,
 and API-key auth from `MARTLLM_API_KEY`.
@@ -57,8 +57,8 @@ Model ids use the `vendor/model` form. The public list is at `https://api.martll
 | Model id | Notes |
 | :-- | :-- |
 | `deepseek/deepseek-v4.1-flash` | DeepSeek model |
-| `anthropic/claude-sonnet-5` | Anthropic model |
-| `openai/gpt-5.4-mini` | OpenAI model |
+| `z-ai/glm-5.3` | Z.ai (GLM) model |
+| `moonshotai/kimi-k2.6` | Moonshot AI (Kimi) model |
 
 Check the live list before routing a new id. Select a routed id in Claude Code via
 `ANTHROPIC_MODEL`, `ANTHROPIC_CUSTOM_MODEL_OPTION`, or a subagent's `model:` frontmatter. To

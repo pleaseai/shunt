@@ -178,7 +178,7 @@ chatgpt-plan = "gpt-6.1-sol"
 | MiniMax 중국 | `https://api.minimax.cn/anthropic` | `MiniMax-M3` |
 | OpenCode Zen | `https://opencode.ai/zen` | `claude-fable-5-1`, `gpt-6-astra` — 큐레이션된 크로스 벤더 카탈로그; `x-api-key` 읽음 |
 | Cheaper Inference | `https://api.cheaperinference.com` | `gpt-5.4`, `deepseek-v4-flash`, `glm-5.3` — Messages 엔드포인트를 제공하는 OpenAI 호환 게이트웨이 |
-| MartLLM | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`, `anthropic/claude-sonnet-5`, `openai/gpt-5.4-mini` — 여러 랩의 모델을 `vendor/model` 형식 id로 제공하는 OpenAI·Anthropic 호환 게이트웨이 |
+| MartLLM | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`, `z-ai/glm-5.3`, `moonshotai/kimi-k2.6` — 여러 랩의 모델을 `vendor/model` 형식 id로 제공하는 OpenAI·Anthropic 호환 게이트웨이 |
 | OpenRouter | `https://openrouter.ai/api` | `anthropic/claude-opus-4.8` |
 | Vercel AI Gateway | `https://ai-gateway.vercel.sh` | `anthropic/claude-opus-4.8` |
 

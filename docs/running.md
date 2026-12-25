@@ -271,7 +271,7 @@ fields. Ready-to-use entries (uncomment in
 | MiniMax China — built-in preset | `https://api.minimax.cn/anthropic` | `MiniMax-M3` |
 | OpenCode Zen — built-in preset | `https://opencode.ai/zen` | `claude-fable-5-1`, `gpt-6-astra` — curated cross-vendor catalog; reads `x-api-key` |
 | Cheaper Inference — built-in preset | `https://api.cheaperinference.com` | `gpt-5.4`, `deepseek-v4-flash`, `glm-5.3` — OpenAI-compatible gateway with a Messages endpoint |
-| MartLLM — built-in preset | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`, `anthropic/claude-sonnet-5`, `openai/gpt-5.4-mini` — `vendor/model` ids from many labs; OpenAI- and Anthropic-compatible |
+| MartLLM — built-in preset | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`, `z-ai/glm-5.3`, `moonshotai/kimi-k2.6` — `vendor/model` ids from many labs; OpenAI- and Anthropic-compatible |
 | Mimo (Xiaomi) | `https://api.xiaomimimo.com/anthropic` | `mimo-v2.5-pro` — see [Mimo docs](https://mimo.mi.com/docs/en-US/tokenplan/integration/claudecode) |
 | OpenRouter | `https://openrouter.ai/api` | `anthropic/claude-opus-4.8`, `~anthropic/claude-sonnet-latest` |
 | Vercel AI Gateway | `https://ai-gateway.vercel.sh` | `anthropic/claude-opus-4.8` (accepts `x_api_key`) |

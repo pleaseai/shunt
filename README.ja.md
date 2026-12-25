@@ -177,7 +177,7 @@ chatgpt-plan = "gpt-6.1-sol"
 | MiniMax 中国版 | `https://api.minimax.cn/anthropic` | `MiniMax-M3` |
 | OpenCode Zen | `https://opencode.ai/zen` | `claude-fable-5-1`、`gpt-6-astra` — キュレーションされたクロスベンダーカタログ。`x-api-key` を読む |
 | Cheaper Inference | `https://api.cheaperinference.com` | `gpt-5.4`、`deepseek-v4-flash`、`glm-5.3` — Messages エンドポイントを備えた OpenAI 互換ゲートウェイ |
-| MartLLM | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`、`anthropic/claude-sonnet-5`、`openai/gpt-5.4-mini` — 多数のラボのモデルを `vendor/model` 形式の id で提供する OpenAI / Anthropic 互換ゲートウェイ |
+| MartLLM | `https://api.martllm.com` | `deepseek/deepseek-v4.1-flash`、`z-ai/glm-5.3`、`moonshotai/kimi-k2.6` — 多数のラボのモデルを `vendor/model` 形式の id で提供する OpenAI / Anthropic 互換ゲートウェイ |
 | OpenRouter | `https://openrouter.ai/api` | `anthropic/claude-opus-4.8` |
 | Vercel AI Gateway | `https://ai-gateway.vercel.sh` | `anthropic/claude-opus-4.8` |
 

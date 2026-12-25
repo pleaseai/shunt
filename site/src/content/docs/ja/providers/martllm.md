@@ -4,7 +4,7 @@ description: MARTLLM_API_KEY でマッピングしたモデルを MartLLM の Me
 ---
 
 **MartLLM** は OpenAI 互換エンドポイントと **Anthropic Messages** エンドポイントを持つ LLM
-ゲートウェイです。1 つの API キーで Claude を含む多数のラボのモデルを利用できます。`/v1/messages`
+ゲートウェイです。1 つの API キーで多数のラボのモデルを利用できます（Claude と GPT のチャットモデルは提供していません）。`/v1/messages`
 を提供するため、shunt は Claude Code の Messages リクエストをそのまま転送し、キーを注入します。
 組み込みの `martllm` preset は `kind = "anthropic"`、`base_url = "https://api.martllm.com"`、
 および `MARTLLM_API_KEY` からの API キー認証を提供します。
@@ -57,8 +57,8 @@ export MARTLLM_API_KEY='...'
 | モデル ID | 備考 |
 | :-- | :-- |
 | `deepseek/deepseek-v4.1-flash` | DeepSeek のモデル |
-| `anthropic/claude-sonnet-5` | Anthropic のモデル |
-| `openai/gpt-5.4-mini` | OpenAI のモデル |
+| `z-ai/glm-5.3` | Z.ai (GLM) のモデル |
+| `moonshotai/kimi-k2.6` | Moonshot AI (Kimi) のモデル |
 
 新しい ID をルーティングする前に最新のリストを確認してください。Claude Code では
 `ANTHROPIC_MODEL`、`ANTHROPIC_CUSTOM_MODEL_OPTION`、またはサブエージェントの `model:`
