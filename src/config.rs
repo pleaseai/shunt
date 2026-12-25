@@ -2566,6 +2566,11 @@ pub(crate) fn host_is_openai(host: &str) -> bool {
     host == "api.openai.com"
 }
 
+/// Whether `host` is the TrustedRouter inference API host, exactly.
+fn host_is_trustedrouter(host: &str) -> bool {
+    host == "api.trustedrouter.com"
+}
+
 /// Whether `host` belongs to the ChatGPT/Codex backend (`chatgpt.com` or any
 /// subdomain). Used to reject a `chatgpt_oauth` provider pointed at a
 /// non-ChatGPT host, so shunt never leaks a Codex subscription bearer to
@@ -6207,6 +6212,17 @@ impl Config {
             reqwest::Url::parse(&config.base_url)
                 .ok()
                 .and_then(|url| url.host_str().map(host_is_openai))
+                .unwrap_or(false)
+        })
+    }
+
+    /// Whether `provider` targets TrustedRouter, the one Responses upstream that
+    /// gets shunt's app title (`X-Title: shunt`).
+    pub fn is_trustedrouter_backend(&self, provider: &str) -> bool {
+        self.provider(provider).is_some_and(|config| {
+            reqwest::Url::parse(&config.base_url)
+                .ok()
+                .and_then(|url| url.host_str().map(host_is_trustedrouter))
                 .unwrap_or(false)
         })
     }
