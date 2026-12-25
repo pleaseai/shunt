@@ -129,6 +129,16 @@ pub(super) const PRESETS: &[ProviderPreset] = &[
         api_key_env: None,
         api_key_header: None,
     },
+    ProviderPreset {
+        name: "trustedrouter",
+        // TrustedRouter's Messages endpoint takes only Claude models; its
+        // Responses endpoint takes every chat model in the catalog.
+        kind: ProviderKind::Responses,
+        base_url: "https://api.trustedrouter.com/v1",
+        auth: AuthMode::ApiKey,
+        api_key_env: Some("TRUSTEDROUTER_API_KEY"),
+        api_key_header: None,
+    },
 ];
 
 pub(super) fn find(name: &str) -> Option<&'static ProviderPreset> {
@@ -173,12 +183,13 @@ mod tests {
                 "minimax-cn",
                 "opencode",
                 "cheaperinference",
-                "chatgpt-plan"
+                "chatgpt-plan",
+                "trustedrouter"
             ]
         );
         assert_eq!(
             available_names(),
-            "anthropic, codex, openai, xai, grok, kimi, cursor, kimi-code, zhipu, minimax-cn, opencode, cheaperinference, chatgpt-plan"
+            "anthropic, codex, openai, xai, grok, kimi, cursor, kimi-code, zhipu, minimax-cn, opencode, cheaperinference, chatgpt-plan, trustedrouter"
         );
     }
 
@@ -269,5 +280,15 @@ mod tests {
             Some("CHEAPER_INFERENCE_API_KEY")
         );
         assert_eq!(cheaperinference.api_key_header, None);
+    }
+
+    #[test]
+    fn trustedrouter_preset_uses_the_responses_surface_with_a_bearer_key() {
+        let trustedrouter = find("trustedrouter").unwrap();
+        assert_eq!(trustedrouter.kind, ProviderKind::Responses);
+        assert_eq!(trustedrouter.base_url, "https://api.trustedrouter.com/v1");
+        assert_eq!(trustedrouter.auth, AuthMode::ApiKey);
+        assert_eq!(trustedrouter.api_key_env, Some("TRUSTEDROUTER_API_KEY"));
+        assert_eq!(trustedrouter.api_key_header, None);
     }
 }

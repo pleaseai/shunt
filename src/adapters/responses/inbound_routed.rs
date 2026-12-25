@@ -47,7 +47,7 @@ use crate::{
 use super::{
     error::own_error,
     inbound::{apply_credential, relay_passthrough, send_error},
-    request::{grok_identity_headers, responses_url, session_affinity_headers},
+    request::{app_title_header, grok_identity_headers, responses_url, session_affinity_headers},
 };
 
 /// Serve one inbound Responses request over a routed, non-ChatGPT provider.
@@ -232,6 +232,7 @@ fn routed_request(
     };
     let api_key = matches!(credential, Credential::ApiKey { .. });
     let request = apply_credential(request, credential);
+    let request = app_title_header(request, &state.config, &route.provider);
     // Stock OpenAI is the one api-key routed upstream that derives prompt-cache
     // affinity from the codex session headers, so generate them here (the
     // allowlist never forwards them verbatim) and nowhere else — with the
@@ -703,6 +704,32 @@ mod tests {
             assert!(headers.get(grok).is_none(), "{grok} must not be sent");
         }
         assert!(headers.get(ACCEPT).is_none());
+    }
+
+    #[test]
+    fn routed_requests_carry_the_app_title_only_to_trustedrouter() {
+        for (base_url, title) in [
+            ("https://api.trustedrouter.com/v1", Some("shunt")),
+            ("https://api.openai.com/v1", None),
+        ] {
+            let mut config = Config::default();
+            config.providers.get_mut("openai").unwrap().base_url = base_url.to_string();
+            let state = AppState::new(config, reqwest::Client::new()).unwrap();
+
+            let request = built(routed_request(
+                &state,
+                &route("openai"),
+                Credential::ApiKey {
+                    value: "api-key".to_string(),
+                    header: crate::config::ApiKeyHeader::Bearer,
+                },
+                &HeaderMap::new(),
+                None,
+            ));
+
+            let sent = request.headers().get("x-title");
+            assert_eq!(sent.map(|value| value.to_str().unwrap()), title);
+        }
     }
 
     #[test]
