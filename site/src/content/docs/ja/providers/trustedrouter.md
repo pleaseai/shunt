@@ -4,7 +4,7 @@ description: TRUSTEDROUTER_API_KEY でマッピングしたモデルを TrustedR
 ---
 
 **TrustedRouter** は OpenAI 互換の LLM ゲートウェイです。1 つの API キーで多数のベンダーのモデルを
-利用できます。組み込みの `trustedrouter` preset は `kind = "responses"`、
+利用できます。組み込みの `trustedrouter` プリセットは `kind = "responses"`、
 `base_url = "https://api.trustedrouter.com/v1"`（shunt が `/responses` を付加）、および
 `TRUSTEDROUTER_API_KEY` からの API キー認証を提供します。shunt は Claude Code の Messages
 リクエストを Responses API に変換し、応答を元の形式に変換して返します。Claude モデルでは、変換なしで
@@ -45,7 +45,7 @@ provider = "trustedrouter"
 export TRUSTEDROUTER_API_KEY='...'
 ```
 
-[trustedrouter.com](https://trustedrouter.com/console/api-keys?utm_source=shunt) でキーを作成してください。キーを設定ファイルに
+[trustedrouter.com](https://trustedrouter.com/console/api-keys) でキーを作成してください。キーを設定ファイルに
 書き込まないでください。`shunt check` は設定構造のみを検証し、キーの値は読み取りません。
 `TRUSTEDROUTER_API_KEY` が未設定の場合、`trustedrouter` へルーティングされた最初の
 リクエストは認証エラーを返します。

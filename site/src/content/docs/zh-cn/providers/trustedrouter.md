@@ -44,7 +44,7 @@ provider = "trustedrouter"
 export TRUSTEDROUTER_API_KEY='...'
 ```
 
-请在 [trustedrouter.com](https://trustedrouter.com/console/api-keys?utm_source=shunt) 创建密钥。绝不要把密钥写进配置。
+请在 [trustedrouter.com](https://trustedrouter.com/console/api-keys) 创建密钥。绝不要把密钥写进配置。
 `shunt check` 校验配置的结构，但不会读取密钥的值 —— 如果 `TRUSTEDROUTER_API_KEY` 未设置，
 第一个被路由到 `trustedrouter` 的请求会返回认证错误。
 

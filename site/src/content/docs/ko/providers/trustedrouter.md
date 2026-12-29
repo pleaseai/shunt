@@ -4,7 +4,7 @@ description: TRUSTEDROUTER_API_KEY로 매핑된 모델을 TrustedRouter의 Respo
 ---
 
 **TrustedRouter**는 OpenAI 호환 LLM 게이트웨이입니다. API 키 하나로 여러 벤더의 모델을 사용할 수
-있습니다. 내장된 `trustedrouter` preset은 `kind = "responses"`,
+있습니다. 내장된 `trustedrouter` 프리셋은 `kind = "responses"`,
 `base_url = "https://api.trustedrouter.com/v1"`(shunt가 `/responses`를 덧붙임) 및
 `TRUSTEDROUTER_API_KEY`의 API 키 인증을 제공합니다. shunt는 Claude Code의 Messages 요청을
 Responses API로 변환하고 응답을 다시 변환합니다. Claude 모델은 변환 없이 TrustedRouter의
@@ -45,7 +45,7 @@ provider = "trustedrouter"
 export TRUSTEDROUTER_API_KEY='...'
 ```
 
-[trustedrouter.com](https://trustedrouter.com/console/api-keys?utm_source=shunt)에서 키를 만드세요. 키를 구성 파일에 쓰지
+[trustedrouter.com](https://trustedrouter.com/console/api-keys)에서 키를 만드세요. 키를 구성 파일에 쓰지
 마세요. `shunt check`는 구성 구조를 검증할 뿐 키 값을 읽지 않습니다.
 `TRUSTEDROUTER_API_KEY`가 설정되지 않았다면 `trustedrouter`로 라우팅된 첫 요청은 인증
 오류를 반환합니다.

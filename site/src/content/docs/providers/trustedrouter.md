@@ -45,7 +45,7 @@ Ordered `[[upstreams]]` replace shunt's built-in providers, so the config must d
 export TRUSTEDROUTER_API_KEY='...'
 ```
 
-Create a key at [trustedrouter.com](https://trustedrouter.com/console/api-keys?utm_source=shunt). Never write the key into the
+Create a key at [trustedrouter.com](https://trustedrouter.com/console/api-keys). Never write the key into the
 config. `shunt check` validates the config's structure but does not read the key's value — if
 `TRUSTEDROUTER_API_KEY` is unset, the first request routed to `trustedrouter` returns an
 authentication error.

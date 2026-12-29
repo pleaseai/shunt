@@ -279,6 +279,8 @@ fields. Ready-to-use entries (uncomment in
 `zhipu`, `minimax-cn`, `opencode`, and `cheaperinference` are also built-in presets, so they do not need a `[providers.*]` table
 from `shunt.toml.example`. Use the ordered `[[upstreams]]` form instead — for example,
 `provider = "zhipu"` or `provider = "minimax-cn"` — and keep the `anthropic` passthrough default.
+`trustedrouter` is a built-in preset too, but for the Responses API. The Messages endpoint in its row
+needs a second upstream, shown in the [TrustedRouter blueprint](../blueprints/upstream/trustedrouter.md).
 
 Every row above but one takes `auth = "api_key"`. **Kimi Code** is the exception: a separate,
 subscription-billed Kimi service from the metered Moonshot API in the row above it — different

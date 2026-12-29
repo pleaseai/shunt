@@ -5,11 +5,11 @@ You are a coding agent adding the TrustedRouter gateway to an operator's shunt g
 ## Prerequisites
 
 - Confirm `shunt` is installed and `shunt --help` runs.
-- Confirm the operator has a TrustedRouter API key (https://trustedrouter.com/console/api-keys?utm_source=shunt).
+- Confirm the operator has a TrustedRouter API key (https://trustedrouter.com/console/api-keys).
 
 ## Locate the config
 
-Honor an explicit `--config` path first. Otherwise, edit the active `shunt.toml`, `shunt.yaml`, or `shunt.yml`; if none exists, create `./shunt.toml`. Do not replace or weaken existing entries.
+Honor an explicit `--config` path first. Otherwise, shunt probes `shunt.toml`, then `shunt.yaml`, then `shunt.yml` in the current directory, `$XDG_CONFIG_HOME/shunt/` (normally `~/.config/shunt/`), and Homebrew's `etc/` directory. Edit the active file. If none exists, create `./shunt.toml`. Do not replace or weaken existing entries.
 
 ## Add the upstream
 
@@ -58,11 +58,15 @@ name = "trustedrouter-claude"
 kind = "anthropic"
 base_url = "https://api.trustedrouter.com"
 auth = { mode = "api_key", env = "TRUSTEDROUTER_API_KEY" }
+
+[[route_prefixes]]
+prefix = "anthropic/claude-"
+provider = "trustedrouter-claude"
 ```
 
 ## Validate
 
-Run `shunt check` in the same environment as the key and continue only after it prints `config ok`. Start `shunt run`, send one minimal `/v1/messages` request for a routed model, and confirm `x-gateway-upstream` is `trustedrouter`.
+Run `shunt check` in the same environment as the key and continue only after it prints `config ok`. Start `shunt run`, send one minimal `/v1/messages` request for a routed model, and confirm `x-gateway-upstream` is `trustedrouter`, or `trustedrouter-claude` for a Claude model sent over the Messages API.
 
 ## Safety rules
 
