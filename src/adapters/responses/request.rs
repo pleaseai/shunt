@@ -130,6 +130,21 @@ pub(super) fn grok_identity_headers(request: reqwest::RequestBuilder) -> reqwest
         .header("x-grok-client-version", GROK_CLIENT_VERSION)
 }
 
+/// Adds the fixed app title `X-Title: shunt` when `provider` targets
+/// TrustedRouter, so it can tell which app a request came from. No other
+/// upstream gets it.
+pub(super) fn app_title_header(
+    request: reqwest::RequestBuilder,
+    config: &crate::config::Config,
+    provider: &str,
+) -> reqwest::RequestBuilder {
+    if config.is_trustedrouter_backend(provider) {
+        request.header("x-title", "shunt")
+    } else {
+        request
+    }
+}
+
 /// The codex identity a DELEGATED turn's chatgpt-flavor headers carry: codex
 /// gives each subagent its own thread id, echoes the parent's, and labels the
 /// subagent kind (`codex-rs` `responses_metadata.rs`). A non-delegated turn
@@ -309,7 +324,7 @@ pub(super) fn request_builder(
         // The Responses API is always Bearer-authenticated; the configured
         // api_key_header only governs the Anthropic passthrough adapter.
         Credential::ApiKey { value, .. } => {
-            request = request.bearer_auth(value);
+            request = app_title_header(request.bearer_auth(value), &state.config, &route.provider);
             // Stock OpenAI is the one api-key Responses upstream codex sends its
             // session-affinity headers to (pinned by codex-rs's api-key test);
             // third-party OpenAI-compatible hosts and xAI keep them absent.
@@ -1342,6 +1357,24 @@ mod tests {
             assert!(request.headers().get("thread-id").is_none());
             assert!(request.headers().get("x-client-request-id").is_none());
             assert!(request.headers().get("x-codex-window-id").is_none());
+        }
+    }
+
+    #[test]
+    fn api_key_requests_carry_the_app_title_only_to_trustedrouter() {
+        for (base_url, title) in [
+            ("https://api.trustedrouter.com/v1", Some("shunt")),
+            ("https://api.openai.com/v1", None),
+            ("https://relay.example/v1", None),
+        ] {
+            let mut config = Config::default();
+            config.providers.get_mut("openai").unwrap().base_url = base_url.to_string();
+            let state = AppState::new(config, reqwest::Client::new()).unwrap();
+
+            let request = build_test_request(&state, &openai_route(), openai_api_key(), None);
+
+            let sent = request.headers().get("x-title");
+            assert_eq!(sent.map(|value| value.to_str().unwrap()), title);
         }
     }
 

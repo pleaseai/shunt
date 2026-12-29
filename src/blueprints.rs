@@ -103,6 +103,11 @@ const BLUEPRINTS: &[Blueprint] = &[
         &["cheaper-inference"],
         "Cheaper Inference gateway via CHEAPER_INFERENCE_API_KEY"
     ),
+    upstream_blueprint!(
+        "trustedrouter",
+        &["trusted-router"],
+        "TrustedRouter gateway via TRUSTEDROUTER_API_KEY"
+    ),
 ];
 
 const GENERIC_UPSTREAM: &str = include_str!("../blueprints/upstream/_generic.md");
@@ -295,6 +300,7 @@ mod tests {
             "minimax-cn",
             "opencode",
             "cheaperinference",
+            "trustedrouter",
         ] {
             assert!(error.contains(slug), "missing {slug:?} in {error:?}");
         }
