@@ -55,7 +55,7 @@ Rates are matched most-specific-first, for one upstream at a time:
 
 The built-in list-price catalog is the fallback, in USD per million tokens, and covers the Claude models shunt routes to. Server-side web search is priced per request ($0.01) rather than per token, and override rows never change it; only the multiplier applies.
 
-All amounts are USD **estimates**. They are computed from the token counts an upstream reports against published list prices, not read back from a provider invoice, so they will not reconcile to the cent with a bill.
+All amounts are USD **estimates**. They are computed from the token counts an upstream reports against published list prices, not read back from a provider invoice, so they will not reconcile to the cent with a bill. Claude Haiku 5.5 has two list prices, and the higher one, for prompts over 100,000 tokens, applies to every request; an override row can set the lower one.
 
 The meter prices every metered request through this table (see [Metering](#metering)). A model the table cannot price is charged at the unknown-model rate, `$5 / $25 / $0.50 / $6.25` per million input / output / cache-read / cache-write tokens, scaled by `multiplier` like any other rate, and shunt logs one warning per model id per process for the first 256 distinct ids; after that it logs a single warning that further unpriced ids are no longer reported, and keeps pricing them at the same rate.
 

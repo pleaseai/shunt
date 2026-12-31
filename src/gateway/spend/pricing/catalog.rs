@@ -8,9 +8,18 @@
 //! table.
 
 /// `(id, input, output, cache_read, cache_write)` in USD per million tokens.
+///
+/// Haiku 5.5 costs five times as much for prompts over 100,000 tokens, and a
+/// row holds one rate per class. It carries the higher rates, so a spend limit
+/// never counts less than the list price.
 pub const LIST_PRICES: &[(&str, f64, f64, f64, f64)] = &[
+    ("claude-opus-5-6", 4.0, 20.0, 0.2, 5.0),
     ("claude-opus-5-5", 4.0, 20.0, 0.2, 5.0),
-    ("claude-sonnet-5-5", 2.0, 10.0, 0.2, 2.5),
+    ("claude-sonnet-5-6", 2.0, 10.0, 0.1, 2.5),
+    ("claude-sonnet-5-5", 2.0, 10.0, 0.1, 2.5),
+    ("claude-haiku-5-5", 0.5, 2.5, 0.05, 0.625),
+    ("claude-fable-5-2", 8.0, 40.0, 0.2, 10.0),
+    ("claude-mythos-5-2", 8.0, 40.0, 0.2, 10.0),
     ("claude-fable-5-1", 10.0, 50.0, 0.25, 12.5),
     ("claude-mythos-5-1", 10.0, 50.0, 0.25, 12.5),
     ("claude-fable-5", 10.0, 50.0, 1.0, 12.5),
@@ -129,7 +138,7 @@ fn is_ascii_digits(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{canonical_builtin_id, LIST_PRICES};
+    use super::{builtin_row, canonical_builtin_id, LIST_PRICES};
 
     #[test]
     fn canonical_id_strips_provider_decorations_and_rejects_aliases() {
@@ -200,6 +209,29 @@ mod tests {
             canonical_builtin_id("~anthropic/claude-sonnet-latest"),
             None
         );
+    }
+
+    /// Cache reads are not a fixed share of the input price: 0.1x on most
+    /// models, 0.05x on Opus and Sonnet 5.5 and 5.6, 0.025x on Fable and Mythos
+    /// 5.1 and 5.2. Copying a neighbouring row therefore gives a wrong price.
+    #[test]
+    fn newer_models_carry_their_own_list_prices() {
+        for (model, rates) in [
+            ("claude-opus-5-6", (4.0, 20.0, 0.2, 5.0)),
+            ("claude-opus-5-5", (4.0, 20.0, 0.2, 5.0)),
+            ("claude-sonnet-5-6", (2.0, 10.0, 0.1, 2.5)),
+            ("claude-sonnet-5-5", (2.0, 10.0, 0.1, 2.5)),
+            ("claude-haiku-5-5", (0.5, 2.5, 0.05, 0.625)),
+            ("claude-fable-5-2", (8.0, 40.0, 0.2, 10.0)),
+            ("claude-mythos-5-2", (8.0, 40.0, 0.2, 10.0)),
+            ("claude-fable-5-1", (10.0, 50.0, 0.25, 12.5)),
+            ("claude-mythos-5-1", (10.0, 50.0, 0.25, 12.5)),
+        ] {
+            let (id, input, output, cache_read, cache_write) =
+                *builtin_row(model).unwrap_or_else(|| panic!("{model} has no list price"));
+            assert_eq!(id, model);
+            assert_eq!((input, output, cache_read, cache_write), rates, "{model}");
+        }
     }
 
     /// A duplicated id would make the first row silently shadow the second, and
